@@ -9,14 +9,14 @@ import {
   escapeODataString,
   includeFormattedValues,
   pageSizeHeader,
-} from '../powerPagesApi';
+} from '../powerPagesApi.ts';
 import type { ODataListResponse } from '../powerPagesApi';
 import {
   CONTACT_SELECT,
   mapContact,
   type Contact,
   type ContactEntity,
-} from '../../types/contact';
+} from '../../types/contact.ts';
 
 const ENTITY_SET = 'contacts';
 const API_BASE = `/_api/${ENTITY_SET}`;
@@ -60,6 +60,21 @@ export async function getContactByEmail(email: string): Promise<Contact | null> 
 export interface ListContactsArgs {
   filter?: string;
   top?: number;
+  nextLink?: string;
+}
+
+export function buildContactSearchFilter(search: string): string | undefined {
+  const value = escapeODataString(search.trim());
+  return value ? `contains(fullname,'${value}') or contains(emailaddress1,'${value}')` : undefined;
+}
+
+/** Continuations must stay on this portal's Contact collection. */
+function contactContinuationPath(nextLink: string): string {
+  const url = new URL(nextLink, window.location.origin);
+  if (url.origin !== window.location.origin || url.pathname !== API_BASE || url.username || url.password || url.hash) {
+    throw new Error('Invalid contact continuation link.');
+  }
+  return `${url.pathname}${url.search}`;
 }
 
 /** Paginated contact list (admin use). Defaults to maxpagesize 20. */
@@ -74,7 +89,7 @@ export async function listContacts(
     count: true,
   });
   const res = await powerPagesFetch<ODataListResponse<ContactEntity>>(
-    `${API_BASE}${qs}`,
+    args.nextLink ? contactContinuationPath(args.nextLink) : `${API_BASE}${qs}`,
     { headers: pageSizeHeader(pageSize) }
   );
   return {

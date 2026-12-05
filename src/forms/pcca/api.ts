@@ -8,6 +8,7 @@
 // The two "from Contract BQ" sections are DynamicRowFields whose rows are already
 // JSON strings in form state, so they persist as-is into multiline-text columns.
 
+import { createSubmissionRunner, type SubmissionProgress } from '../../shared/workflowApi';
 import {
   createRequest,
   updateRequest,
@@ -60,9 +61,10 @@ type SubmitPccaOptions = {
   existingRequestId?: string | null;
 };
 
-const submitPccaRequest = async (
+const submitPccaRequest = createSubmissionRunner(async (
   data: PccaFormState,
-  options: SubmitPccaOptions = {}
+  options: SubmitPccaOptions = {},
+  progress: SubmissionProgress,
 ): Promise<SubmitResult> => {
   const companyAccountId = data.companyId || null;
   const projectId = data.projectId || null;
@@ -91,6 +93,7 @@ const submitPccaRequest = async (
           projectId,
         },
       });
+  progress.parentSaved(created.id);
 
   // Step 2 — gcp_pccarequest bound to the parent. DynamicRowFields inputs are
   // already JSON strings in form state, so they persist as-is.
@@ -132,7 +135,7 @@ const submitPccaRequest = async (
     requestId: created.id,
     pccaRequestId: pccaCreated.id,
   };
-};
+});
 
 // ── Edit mode ────────────────────────────────────────────────────────────────
 // Reverse of the create mapping above: hydrate the form state from a loaded

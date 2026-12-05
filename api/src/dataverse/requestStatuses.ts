@@ -58,14 +58,24 @@ export const readRequestStatuses = async (rawIds: unknown, identity: BookingIden
   return { ok: true as const, requests };
 };
 
-export const createRequestStatusIo = (): RequestStatusIo => ({
+interface RequestStatusDependencies {
+  get?: typeof dvGet;
+  collection?: typeof readBookingCollection;
+  roles?: typeof getContactWebRoles;
+}
+
+export const createRequestStatusIo = (dependencies: RequestStatusDependencies = {}): RequestStatusIo => ({
   getAccess: async (contactId, siteId) => {
-    const [components, assigned, contact] = await Promise.all([
-      readBookingCollection(`powerpagecomponents?$select=powerpagecomponentid,powerpagecomponenttype,content&$filter=_powerpagesiteid_value eq ${siteId} and (powerpagecomponenttype eq 18 or powerpagecomponenttype eq 11)`),
-      getContactWebRoles(contactId),
-      dvGet<Row>(`contacts(${contactId})?$select=_parentcustomerid_value`, {
-        Prefer: 'odata.include-annotations="Microsoft.Dynamics.CRM.lookuplogicalname"',
-      }),
+    if (!GUID.test(contactId) || !GUID.test(siteId)) throw new BookingError('A validated contact and site are required.', 403);
+    const contact = await (dependencies.get ?? dvGet)<Row>(`contacts(${contactId})?$select=contactid,statecode,_parentcustomerid_value`, {
+      Prefer: 'odata.include-annotations="Microsoft.Dynamics.CRM.lookuplogicalname"',
+    });
+    // An otherwise valid portal token may outlive contact deactivation. Never
+    // let retained or implicit web-role membership grant app-only reads then.
+    if (!sameId(contact?.contactid, contactId) || contact.statecode !== 0) throw new BookingError('An active authenticated contact is required.', 403);
+    const [components, assigned] = await Promise.all([
+      (dependencies.collection ?? readBookingCollection)(`powerpagecomponents?$select=powerpagecomponentid,powerpagecomponenttype,content&$filter=_powerpagesiteid_value eq ${siteId} and (powerpagecomponenttype eq 18 or powerpagecomponenttype eq 11)`),
+      (dependencies.roles ?? getContactWebRoles)(contactId),
     ]);
     const roles = assigned.map(role => role.id);
     const permissions: Row[] = [];
@@ -87,6 +97,6 @@ export const createRequestStatusIo = (): RequestStatusIo => ({
   listStatuses: (ids, accessFilter) => {
     const idsFilter = ids.map(id => `gcp_requestid eq ${id}`).join(' or ');
     const filter = `(${idsFilter})${accessFilter ? ` and (${accessFilter})` : ''}`;
-    return readBookingCollection(`gcp_requests?$select=gcp_requestid,gcp_requeststatus&$filter=${encodeURIComponent(filter)}`);
+    return (dependencies.collection ?? readBookingCollection)(`gcp_requests?$select=gcp_requestid,gcp_requeststatus&$filter=${encodeURIComponent(filter)}`);
   },
 });

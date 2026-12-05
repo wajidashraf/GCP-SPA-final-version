@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { invalidateAntiForgeryToken } from '../src/shared/powerPagesApi.ts';
-import { listSignaturesForRequest } from '../src/shared/services/signatureService.ts';
+import { listSignatureHistoryForRequest, listSignaturesForRequest } from '../src/shared/services/signatureService.ts';
 
 const REQUEST_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 
-test('loads every request-scoped signature page through same-origin authenticated GETs', async () => {
+test('loads every read-only legacy signature history page through same-origin authenticated GETs', async () => {
   const previousWindow = globalThis.window;
   const previousFetch = globalThis.fetch;
   Object.assign(globalThis, { window: { location: { origin: 'https://portal.example' } } });
@@ -28,7 +28,7 @@ test('loads every request-scoped signature page through same-origin authenticate
   };
   invalidateAntiForgeryToken();
   try {
-    const rows = await listSignaturesForRequest(REQUEST_ID);
+    const rows = await listSignatureHistoryForRequest(REQUEST_ID);
     assert.deepEqual(rows.map((row) => row.id), ['one', 'two']);
     assert.equal(new URL(paths[0], 'https://portal.example').searchParams.get('$filter'), `_gcp_request_value eq ${REQUEST_ID}`);
     assert.equal(paths[1], '/_api/gcp_signatures?$skiptoken=two');

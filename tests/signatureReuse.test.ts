@@ -39,7 +39,7 @@ test('builds a newest reusable-signature query using contact identity with legac
   );
   assert.equal(
     params.get('$filter'),
-    `_gcp_request_value ne ${REQUEST_ID} and gcp_signurl ne null and gcp_signurl ne '' and ((_gcp_signatory_value eq ${CONTACT_ID}) or (_gcp_signatory_value eq null and gcp_name eq 'o''neil@example.com'))`,
+    `_gcp_request_value ne ${REQUEST_ID} and gcp_signurl ne null and gcp_signurl ne '' and ((_gcp_signatory_value eq ${CONTACT_ID} and (gcp_name eq null or gcp_name ne 'HOC')) or (_gcp_signatory_value eq null and gcp_name eq 'o''neil@example.com'))`,
   );
   assert.equal(params.get('$orderby'), 'createdon desc');
   assert.equal(params.get('$top'), '10');
@@ -136,6 +136,48 @@ test('treats a repeated confirmation as complete without creating a duplicate ro
     { signatureId: existing.id, alreadySigned: true },
   );
   assert.equal(createCalls, 0);
+});
+
+test('a Prepare signature does not satisfy the same person’s Confirm action', async () => {
+  let created = false;
+  const input: CreateSignatureInput = {
+    requestId: REQUEST_ID, signatoryEmail: 'member@example.com', signatoryContactId: CONTACT_ID,
+    signUrl: 'https://sharepoint.example/signature.png', section: 'confirm', existingSignatureId: 'saved-image',
+  };
+  const result = await signatureService.confirmReusableSignature(input, {
+    listForRequest: async () => [signature({ requestId: REQUEST_ID, section: 'prepare' })],
+    create: async value => { created = true; assert.equal(value.section, 'confirm'); return 'confirm-event'; },
+  });
+  assert.equal(created, true);
+  assert.deepEqual(result, { signatureId: 'confirm-event', alreadySigned: false });
+});
+
+test('unverified tracked signature evidence does not skip a section confirmation', async () => {
+  const input: CreateSignatureInput = {
+    requestId: REQUEST_ID, signatoryEmail: 'member@example.com', signatoryContactId: CONTACT_ID,
+    signUrl: 'https://sharepoint.example/signature.png', section: 'prepare',
+  };
+  const result = await signatureService.confirmReusableSignature(input, {
+    listForRequest: async () => [signature({ requestId: REQUEST_ID, section: null })],
+    create: async () => 'verified-event',
+  });
+  assert.deepEqual(result, { signatureId: 'verified-event', alreadySigned: false });
+});
+
+test('editable HOC acceptance selects the current actor’s own signature instead of another company HOC', () => {
+  const other = signature({ id: 'other-hoc', signatoryEmail: 'HOC', signatoryContactId: '66666666-6666-4666-8666-666666666666', section: 'hoc' });
+  const own = signature({ id: 'own-hoc', signatoryEmail: 'HOC', section: 'hoc' });
+  assert.equal(signatureService.selectHocSignature([other, own], CONTACT_ID)?.id, 'own-hoc');
+  assert.equal(signatureService.selectHocSignature([other], CONTACT_ID), null);
+  assert.equal(signatureService.selectHocSignature([other, own], null), null);
+  assert.equal(signatureService.selectHocSignature([other, own], CONTACT_ID.toUpperCase())?.id, 'own-hoc');
+});
+
+test('read-only HOC acceptance retains historical signatures without attributing unknown tracked rows', () => {
+  const historical = signature({ id: 'historical', signatoryEmail: 'HOC' });
+  assert.equal(signatureService.selectHocSignature([historical])?.id, 'historical');
+  assert.equal(signatureService.selectHocSignature([{ ...historical, section: null }]), null);
+  assert.equal(signatureService.selectHocSignature([{ ...historical, signUrl: ' ' }]), null);
 });
 
 test('matches repeated HOC confirmation by marker and contact identity', async () => {

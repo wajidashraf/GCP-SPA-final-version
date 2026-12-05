@@ -23,6 +23,8 @@ import type { DeleteRequestTarget } from '../components/requests/DeleteRequestMo
 import RequireRole from '../components/RequireRole';
 import { useAuth } from '../context/AuthContext';
 import { useRequests } from '../shared/hooks/useRequests';
+import { useSlaSummaries } from '../shared/hooks/useSlaSummaries';
+import SlaListStatus from '../components/sla/SlaListStatus';
 import { getChoiceLabel, toSelectOptions } from '../data/types';
 import {
   requestCategoryChoices,
@@ -41,6 +43,7 @@ import type { RequestListState } from '../shared/requestListState';
 import { getRequestRowPresentation } from '../shared/requestListPresentation';
 import {
   getRequestStatusDisplayLabel,
+  getRequestTicketStatusLabel,
   requestStatusFilterOptions,
 } from '../shared/requestStatusPresentation';
 import {
@@ -116,6 +119,7 @@ export default function Requests() {
     pageSize: SERVER_FETCH_SIZE,
     withFormattedValues: true,
   });
+  const sla = useSlaSummaries(items.map(item => item.id), items);
 
   const matterMetaByValue = useMemo(() => {
     const m = new Map<number, MatterMeta>();
@@ -237,7 +241,7 @@ export default function Requests() {
 
   return (
     <section className="rq-page">
-      <div className="container">
+      <div className="container-fluid rq-container">
         {/* Header — page title + filters */}
         <div className="rq-header">
           <div className="rq-header-top">
@@ -315,7 +319,7 @@ export default function Requests() {
             <div className="rq-field">
               <SelectField
                 name="statusFilter"
-                label="Status"
+                label="Stage"
                 value={statusFilter || '__all__'}
                 onChange={(e) =>
                   updateListState(
@@ -327,7 +331,7 @@ export default function Requests() {
                   )
                 }
                 options={[
-                  { label: 'All statuses', value: '__all__' },
+                  { label: 'All stages', value: '__all__' },
                   ...requestStatusFilterOptions,
                 ]}
               />
@@ -443,7 +447,7 @@ export default function Requests() {
         ) : null}
 
         {/* Table */}
-        <div className="rq-table-wrap">
+        <div className="rq-table-wrap" role="region" aria-label="Requests table" tabIndex={0}>
           <table className="rq-table">
             <thead>
               <tr>
@@ -453,6 +457,7 @@ export default function Requests() {
                 <th className="col-requester">Requester</th>
                 <th className="col-project">Project</th>
                 <th className="col-company">Company</th>
+                <th className="col-stage">Stage</th>
                 <th className="col-status">Status</th>
                 <th className="col-action">
                   <span className="visually-hidden">Actions</span>
@@ -462,7 +467,7 @@ export default function Requests() {
             <tbody>
               {isLoading && items.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="rq-empty-state">
+                  <td colSpan={9} className="rq-empty-state">
                     <Loader2 size={20} className="rq-spinner" aria-hidden="true" />
                     Loading requests…
                   </td>
@@ -471,7 +476,7 @@ export default function Requests() {
 
               {!isLoading && filtered.length === 0 && !error && (
                 <tr>
-                  <td colSpan={8} className="rq-empty-state">
+                  <td colSpan={9} className="rq-empty-state">
                     <FilterX size={20} aria-hidden="true" style={{ marginBottom: 4 }} />
                     <span>No requests match the current filters</span>
                   </td>
@@ -580,7 +585,9 @@ export default function Requests() {
                         <span className="rq-status-dot" />
                         {displayStatus}
                       </span>
+                      <SlaListStatus summary={sla.summaries.get(r.id.toLowerCase())} now={sla.now} error={sla.error} />
                     </td>
+                    <td>{getRequestTicketStatusLabel(r.status)}</td>
                     <td>
                       <div className="rq-row-actions">
                         <button

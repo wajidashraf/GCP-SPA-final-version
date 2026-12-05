@@ -35,10 +35,10 @@ export default function Admin() {
             <h3>Email Templates</h3>
             <p>Edit the notifications sent at each step of the request lifecycle.</p>
           </Link>
-          <div className="admin-card">
+          <Link to="/admin/sla-management" className="admin-card admin-card-link">
             <h3>SLA Configuration</h3>
-            <p>Define service-level agreements per request type.</p>
-          </div>
+            <p>Manage stage deadlines, policy revisions and Malaysia holiday calendars.</p>
+          </Link>
           <div className="admin-card">
             <h3>Company Inventory</h3>
             <p>Maintain the list of companies in the group organisation.</p>

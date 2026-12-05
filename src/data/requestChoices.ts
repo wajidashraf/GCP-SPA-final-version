@@ -68,6 +68,11 @@ const requestStatusChoices = [
   { label: 'W', value: 19 },
 ] as const satisfies readonly DataverseChoice[];
 
+const requestTicketStatusChoices = [
+  { label: 'Open', value: 100000000 },
+  { label: 'Closed', value: 100000001 },
+] as const satisfies readonly DataverseChoice[];
+
 type DecisionCodeValue = (typeof decisionCodeChoices)[number]['value'];
 type OutcomeValue = (typeof outcomeChoices)[number]['value'];
 type ProcurementMethodValue =
@@ -75,6 +80,7 @@ type ProcurementMethodValue =
 type RegistrationTypeValue = (typeof registrationTypeChoices)[number]['value'];
 type RequestCategoryValue = (typeof requestCategoryChoices)[number]['value'];
 type RequestStatusValue = (typeof requestStatusChoices)[number]['value'];
+type RequestTicketStatusValue = (typeof requestTicketStatusChoices)[number]['value'];
 
 export {
   decisionCodeChoices,
@@ -84,6 +90,7 @@ export {
   registrationTypeChoices,
   requestCategoryChoices,
   requestStatusChoices,
+  requestTicketStatusChoices,
 };
 export type {
   DecisionCodeValue,
@@ -92,4 +99,5 @@ export type {
   RegistrationTypeValue,
   RequestCategoryValue,
   RequestStatusValue,
+  RequestTicketStatusValue,
 };

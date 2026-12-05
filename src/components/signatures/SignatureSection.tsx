@@ -29,6 +29,7 @@ type SignatureSectionProps = {
 };
 
 type SignatureBoxProps = {
+  requestId: string;
   member: SignatoryMemberDto;
   signature: GcpSignature | undefined;
   reusableSignature: GcpSignature | null;
@@ -39,6 +40,7 @@ type SignatureBoxProps = {
 };
 
 const SignatureBox = ({
+  requestId,
   member,
   signature,
   reusableSignature,
@@ -66,6 +68,8 @@ const SignatureBox = ({
       <div className="sig-img-wrapper">
         {displayedSignature?.signUrl ? (
           <SignatureImage
+            requestId={requestId}
+            signatureId={displayedSignature.id}
             src={displayedSignature.signUrl}
             alt={
               hasSig
@@ -212,6 +216,7 @@ const SignatureSection = ({
     signatures.find(
       (s) =>
         s.signatoryEmail?.toLowerCase() === member.email.toLowerCase() &&
+        (s.section === undefined || s.section === (member.group === 'prepared' ? 'prepare' : 'confirm')) &&
         isUsableSignature(s),
     );
 
@@ -226,13 +231,16 @@ const SignatureSection = ({
     !!currentUserEmail &&
     currentUserEmail.toLowerCase() === member.email.toLowerCase();
 
-  const currentUserMember = members.find(canMemberSign);
+  const currentUserMember = members.find(member => canMemberSign(member) && !signatureFor(member)) ?? members.find(canMemberSign);
   const currentUserSignature = currentUserMember
     ? signatureFor(currentUserMember)
     : undefined;
   const currentUserMemberId = currentUserMember?.id ?? null;
   const currentUserMemberEmail = currentUserMember?.email ?? null;
   const hasCurrentUserSignature = currentUserSignature != null;
+  const currentRequestSavedSignature = signatures.find(signature =>
+    signature.signatoryEmail?.toLowerCase() === currentUserEmail?.toLowerCase() && isUsableSignature(signature));
+  const currentRequestSavedSignatureId = currentRequestSavedSignature?.id;
 
   useEffect(() => {
     let cancelled = false;
@@ -262,7 +270,7 @@ const SignatureSection = ({
       signatoryContactId: currentUserContactId,
     })
       .then((savedSignature) => {
-        if (!cancelled) setReusableSignature(savedSignature);
+        if (!cancelled) setReusableSignature(savedSignature ?? currentRequestSavedSignature ?? null);
       })
       .catch((err: unknown) => {
         if (!cancelled) {
@@ -282,6 +290,7 @@ const SignatureSection = ({
     currentUserContactId,
     currentUserMemberEmail,
     currentUserMemberId,
+    currentRequestSavedSignatureId,
     hasCurrentUserSignature,
     loadingMembers,
     loadingSignatures,
@@ -312,6 +321,8 @@ const SignatureSection = ({
         signatoryEmail: member.email,
         signatoryContactId: currentUserContactId,
         signUrl: reusableSignature.signUrl,
+        section: member.group === 'prepared' ? 'prepare' : 'confirm',
+        existingSignatureId: reusableSignature.id,
       });
       setReusableSignature(null);
       await loadSignatures();
@@ -422,6 +433,7 @@ const SignatureSection = ({
                 prepared.map((member) => (
                   <SignatureBox
                     key={member.id}
+                    requestId={requestId}
                     member={member}
                     signature={signatureFor(member)}
                     reusableSignature={
@@ -449,6 +461,7 @@ const SignatureSection = ({
                 confirmed.map((member) => (
                   <SignatureBox
                     key={member.id}
+                    requestId={requestId}
                     member={member}
                     signature={signatureFor(member)}
                     reusableSignature={
@@ -505,6 +518,7 @@ const SignatureSection = ({
           memberEmail={signingMember.email}
           requestId={requestId}
           contactId={currentUserContactId}
+          section={signingMember.group === 'prepared' ? 'prepare' : 'confirm'}
           loginHint={currentUserLoginHint}
           onHide={() => setSigningMember(null)}
           onSaved={() => void handleSigned()}

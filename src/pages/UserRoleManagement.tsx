@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -9,11 +9,13 @@ import {
   Search,
   ShieldCheck,
   UserCog,
+  UserPlus,
   Users,
 } from 'lucide-react';
 import { InlineMessage } from '../components/ui';
 import { CheckboxField } from '../forms';
-import { listContacts } from '../shared/services/contactService';
+import { buildContactSearchFilter, listContacts } from '../shared/services/contactService';
+import AddPortalUserModal from '../components/users/AddPortalUserModal';
 import type { Contact } from '../types/contact';
 import { webRoles as staticWebRoles } from '../data/webRoles';
 import {
@@ -37,6 +39,9 @@ import { isAdmin } from '../utils/authorization';
 const sameSet = (a: Set<string>, b: Set<string>): boolean =>
   a.size === b.size && [...a].every((id) => b.has(id));
 
+// Onboarding is deferred; keep its entry point and modal hidden until resumed.
+const SHOW_ADD_PORTAL_USER = false;
+
 export default function UserRoleManagement() {
   const callerIsAdmin = isAdmin();
   const loginHint = getCurrentUser()?.email ?? getCurrentUser()?.userName;
@@ -45,6 +50,13 @@ export default function UserRoleManagement() {
   const [isLoading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [nextLink, setNextLink] = useState<string | undefined>();
+  const [totalCount, setTotalCount] = useState<number | undefined>();
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [addUserOpen, setAddUserOpen] = useState(false);
+  const searchVersion = useRef(0);
+  const loadingMoreRef = useRef(false);
+  const roleLoadVersion = useRef(0);
 
   // Canonical web-role catalog: the site's own roles from src/data/webRoles.ts.
   // (The live Dataverse table is the unified `powerpagecomponent` store, which
@@ -69,43 +81,72 @@ export default function UserRoleManagement() {
 
   const dirty = useMemo(() => !sameSet(savedIds, draftIds), [savedIds, draftIds]);
 
-  // Load contacts once (admins only).
+  // Search the complete permitted Contact dataset, not only a cached first page.
   useEffect(() => {
     if (!callerIsAdmin) {
       setLoading(false);
       return;
     }
     let cancelled = false;
+    const version = ++searchVersion.current;
     setLoading(true);
+    setLoadingMore(false);
+    loadingMoreRef.current = false;
     setLoadError(null);
-
-    listContacts({ top: 100 })
-      .then(({ items }) => {
-        if (!cancelled) setContacts(items);
+    setContacts([]);
+    setNextLink(undefined);
+    setTotalCount(undefined);
+    const timer = window.setTimeout(() => {
+      void listContacts({ top: 100, filter: buildContactSearchFilter(search) })
+      .then(({ items, nextLink: link, totalCount: count }) => {
+        if (!cancelled && version === searchVersion.current) {
+          setContacts(items);
+          setNextLink(link);
+          setTotalCount(count);
+        }
       })
       .catch((err: unknown) => {
-        if (!cancelled)
+        if (!cancelled && version === searchVersion.current)
           setLoadError(err instanceof Error ? err.message : String(err));
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled && version === searchVersion.current) setLoading(false);
       });
+    }, 300);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
-  }, [callerIsAdmin]);
+  }, [callerIsAdmin, search]);
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return contacts;
-    return contacts.filter((c) =>
-      `${c.fullName} ${c.email}`.toLowerCase().includes(q)
-    );
-  }, [contacts, search]);
+  useEffect(() => () => { roleLoadVersion.current++; searchVersion.current++; }, []);
+
+  const loadMore = async () => {
+    if (!nextLink || isLoading || loadingMoreRef.current) return;
+    const version = searchVersion.current;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    setLoadError(null);
+    try {
+      const page = await listContacts({ top: 100, nextLink });
+      if (version !== searchVersion.current) return;
+      setContacts(current => [...new Map([...current, ...page.items].map(contact => [contact.contactId, contact])).values()]);
+      setNextLink(page.nextLink);
+      if (page.totalCount !== undefined) setTotalCount(page.totalCount);
+    } catch (err) {
+      if (version === searchVersion.current) setLoadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (version === searchVersion.current) {
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+      }
+    }
+  };
 
   // Load a contact's roles into both the saved + draft sets.
   const loadContact = (contact: Contact) => {
+    const version = ++roleLoadVersion.current;
     setSelected(contact);
     setEditorError(null);
     setSaveSuccess(false);
@@ -114,18 +155,22 @@ export default function UserRoleManagement() {
     setEditorLoading(true);
     getContactRoles(contact.contactId, loginHint)
       .then((current) => {
+        if (version !== roleLoadVersion.current) return;
         const ids = new Set(current.map((r) => r.id));
         setSavedIds(ids);
         setDraftIds(new Set(ids));
       })
-      .catch((err: unknown) =>
-        setEditorError(err instanceof Error ? err.message : String(err))
-      )
-      .finally(() => setEditorLoading(false));
+      .catch((err: unknown) => {
+        if (version === roleLoadVersion.current) setEditorError(err instanceof Error ? err.message : String(err));
+      })
+      .finally(() => {
+        if (version === roleLoadVersion.current) setEditorLoading(false);
+      });
   };
 
   // Selecting from the sidebar — guard unsaved edits.
   const handleSelect = (contact: Contact) => {
+    if (saving) return;
     if (contact.contactId === selected?.contactId) return;
     if (dirty) {
       setPendingContact(contact);
@@ -135,11 +180,29 @@ export default function UserRoleManagement() {
   };
 
   const confirmSwitch = () => {
+    if (saving) return;
     if (pendingContact) loadContact(pendingContact);
     setPendingContact(null);
   };
 
   const cancelSwitch = () => setPendingContact(null);
+
+  const mergePreparedContact = (contact: Contact) => {
+    // Do not let an older list response replace the just-prepared Contact.
+    searchVersion.current++;
+    setLoading(false);
+    setLoadingMore(false);
+    loadingMoreRef.current = false;
+    setContacts(current => [contact, ...current.filter(item => item.contactId !== contact.contactId)]);
+    // A prepared Contact may fall outside the current search or count snapshot.
+    setTotalCount(undefined);
+  };
+
+  const openPreparedContact = (contact: Contact) => {
+    mergePreparedContact(contact);
+    setAddUserOpen(false);
+    handleSelect(contact);
+  };
 
   const toggleDraftRole = (roleId: string) => {
     setSaveSuccess(false);
@@ -240,16 +303,21 @@ export default function UserRoleManagement() {
               Select a user, set their portal web roles, then save your changes.
             </p>
           </div>
-          <div className="urm-hero-badge">
-            <Users size={15} aria-hidden="true" />
-            {contacts.length} {contacts.length === 1 ? 'user' : 'users'}
+          <div className="portal-user-hero-actions">
+            <div className="urm-hero-badge">
+              <Users size={15} aria-hidden="true" />
+              {contacts.length} users loaded
+            </div>
+            {SHOW_ADD_PORTAL_USER && <button type="button" className="urm-save-btn" onClick={() => setAddUserOpen(true)} disabled={!isRoleApiConfigured || saving}>
+              <UserPlus size={16} aria-hidden="true" />
+              Add Portal User
+            </button>}
           </div>
         </header>
 
         {!isRoleApiConfigured && (
           <InlineMessage tone="info" title="Role editing not configured" className="mb-3">
-            Set <code>VITE_UPLOAD_FN_BASEURL</code>, <code>VITE_MSAL_CLIENT_ID</code>{' '}
-            and <code>VITE_UPLOAD_API_SCOPE</code> to enable assigning roles.
+            Configure the Function endpoint and registered Power Pages token client to enable assigning roles.
           </InlineMessage>
         )}
 
@@ -269,13 +337,16 @@ export default function UserRoleManagement() {
                 type="search"
                 className="urm-search-input"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  searchVersion.current++;
+                  setSearch(e.target.value);
+                }}
                 placeholder="Search by name or email…"
                 aria-label="Search users"
               />
             </div>
             <div className="urm-sidebar-count">
-              {filtered.length} of {contacts.length} shown
+              {contacts.length}{totalCount !== undefined ? ` of ${totalCount}` : ''} users loaded{nextLink ? ' · more available' : ''}
             </div>
 
             {isLoading ? (
@@ -283,11 +354,11 @@ export default function UserRoleManagement() {
                 <Loader2 size={18} className="rq-spinner" aria-hidden="true" />
                 Loading users…
               </div>
-            ) : filtered.length === 0 ? (
-              <div className="urm-userlist-empty">No users match your search.</div>
+            ) : contacts.length === 0 ? (
+              <div className="urm-userlist-empty">{loadError ? 'Users could not be loaded. Change the search to try again.' : 'No users match your search.'}</div>
             ) : (
               <ul className="urm-userlist">
-                {filtered.map((c) => {
+                {contacts.map((c) => {
                   const active = selected?.contactId === c.contactId;
                   return (
                     <li key={c.contactId}>
@@ -295,7 +366,7 @@ export default function UserRoleManagement() {
                         type="button"
                         className={`urm-user-item${active ? ' is-active' : ''}`}
                         onClick={() => handleSelect(c)}
-                        disabled={!isRoleApiConfigured}
+                        disabled={!isRoleApiConfigured || saving}
                         aria-current={active ? 'true' : undefined}
                       >
                         <span className="urm-user-avatar" aria-hidden="true">
@@ -311,6 +382,10 @@ export default function UserRoleManagement() {
                 })}
               </ul>
             )}
+            {!isLoading && nextLink && <button type="button" className="urm-discard-btn portal-user-load-more" onClick={() => void loadMore()} disabled={loadingMore}>
+              {loadingMore && <Loader2 size={15} className="rq-spinner" aria-hidden="true" />}
+              {loadingMore ? 'Loading users…' : 'Load more users'}
+            </button>}
           </aside>
 
           {/* Detail: role editor for the selected user */}
@@ -349,7 +424,7 @@ export default function UserRoleManagement() {
                     <strong>{selected.fullName || selected.email}</strong>. Save or
                     discard them before switching.
                     <span className="urm-switch-actions">
-                      <button type="button" className="urm-link-btn" onClick={confirmSwitch}>
+                      <button type="button" className="urm-link-btn" onClick={confirmSwitch} disabled={saving}>
                         Discard &amp; switch
                       </button>
                       <button type="button" className="urm-link-btn" onClick={cancelSwitch}>
@@ -454,6 +529,7 @@ export default function UserRoleManagement() {
           </div>
         </div>
       </div>
+      {SHOW_ADD_PORTAL_USER && <AddPortalUserModal show={addUserOpen} onHide={() => setAddUserOpen(false)} onContactPrepared={mergePreparedContact} onOpenRoleEditor={openPreparedContact} />}
     </section>
   );
 }

@@ -36,6 +36,7 @@ import {
 } from '../../shared/services/requestService';
 import {
   confirmReusableSignature,
+  selectHocSignature,
   isUsableSignature,
   listLatestReusableSignature,
   listSignaturesForRequest,
@@ -128,19 +129,13 @@ export default function ReviewDecisionForm() {
     setLoadingSig(true);
     try {
       const all = await listSignaturesForRequest(id);
-      setHocSig(
-        all.find(
-          (signature) =>
-            signature.signatoryEmail?.toUpperCase() === 'HOC' &&
-            isUsableSignature(signature),
-        ) ?? null,
-      );
+      setHocSig(selectHocSignature(all, canSign ? user?.contactId ?? null : undefined));
     } catch {
       setHocSig(null);
     } finally {
       setLoadingSig(false);
     }
-  }, [id]);
+  }, [id, canSign, user?.contactId]);
 
   useEffect(() => { void loadHocSig(); }, [loadHocSig]);
 
@@ -190,6 +185,8 @@ export default function ReviewDecisionForm() {
         signatoryEmail: 'HOC',
         signatoryContactId: user.contactId,
         signUrl: reusableHocSig.signUrl,
+        section: 'hoc',
+        existingSignatureId: reusableHocSig.id,
       });
       setReusableHocSig(null);
       await loadHocSig();
@@ -495,6 +492,8 @@ export default function ReviewDecisionForm() {
                     <Loader2 size={20} className="sig-spin" aria-hidden="true" />
                   ) : displayedHocSig?.signUrl ? (
                     <SignatureImage
+                      requestId={request.id}
+                      signatureId={displayedHocSig.id}
                       src={displayedHocSig.signUrl}
                       alt={hocSig
                         ? `Signature of ${signerName}`
@@ -724,6 +723,7 @@ export default function ReviewDecisionForm() {
             memberEmail="HOC"
             requestId={id ?? ''}
             contactId={user?.contactId ?? null}
+            section="hoc"
             loginHint={user?.email ?? undefined}
             onHide={() => setShowSignModal(false)}
             onSaved={() => {

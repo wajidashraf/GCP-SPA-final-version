@@ -3,6 +3,37 @@
 Single source of truth for **which form field maps to which Dataverse column**, per
 multi-step form. Update this file whenever a form's field wiring changes.
 
+**PROD SLA schema update, 2026-11-06:** The user explicitly approved direct
+creation of the same configuration table/columns and Request tracking Memo in
+PowerPagesProduction. Logical names, types/capacities, organization ownership and
+concurrency read back equal to the approved DEV contract below. Additions use
+local unmanaged `GcpNexusSLAProduction` because the installed managed publisher
+is read-only. No business-form mapping, relationship or choice integer changed.
+See [the production record](docs/SLA_PRODUCTION_ROLLOUT_2026-11-06.md).
+
+**SLA schema update, 2026-11-02 (GCP-Developer only):** The user approved and the
+developer organization now contains organization-owned `gcp_slaconfiguration`
+(entity set `gcp_slaconfigurations`, primary ID `gcp_slaconfigurationid`, primary
+name `gcp_name`) and optional `gcp_request.gcp_slatrackingjson` (Memo,
+1,048,576 characters). Configuration columns are `gcp_name`, `gcp_scopekey`,
+`gcp_configurationtype`, `gcp_version`, `gcp_publicationstatus`,
+`gcp_configurationjson`, and `gcp_publishedon`; exact types are recorded in
+[the verified manifest](.datamodel-manifest.json). These are server-managed SLA
+records, not editable business-form fields. No existing form mapping, choice,
+relationship or production schema was changed. See
+[the implementation ledger](docs/SLA_IMPLEMENTATION.md#25-development-implementation-record-2-november-2026).
+
+**Portal-user native records, 2026-11-05:** Admin onboarding reuses `contacts`
+(`firstname`, `lastname`, `emailaddress1`, `parentcustomerid_account`, native
+logon flags) and `adx_invitations` (Single `756150000`, confidential code,
+expiry, maximum redemptions, `adx_inviteContact`, `adx_assignToAccount`,
+`adx_invitercontact`, `mspp_websiteid`). Enhanced invitation roles associate
+through `adx_invitation_mspp_webrole_powerpagecomponent`; they are not granted
+to the Contact before native redemption. External identity records are created
+by supported Power Pages sign-in/redemption, never by this API. No new table,
+column, relationship or business-form mapping was introduced. See
+[the onboarding ledger](docs/PORTAL_USER_IMPLEMENTATION_2026-11-05.md).
+
 Conventions used below:
 - **Parent** = `gcp_request` table (entity set `gcp_requests`). Every form creates one parent row first.
 - **Lookups** are written via `<NavProperty>@odata.bind`, never to `_value`.
@@ -25,7 +56,8 @@ Set on `gcp_request` for every submission (see each form's `api.ts`):
 | Acknowledgement | `gcp_acknowledgement` | the final step checkbox |
 | (submit time) | `gcp_submittedon` | `new Date().toISOString()` |
 | (RS resubmission marker/time) | `gcp_lastupdateddate` | cleared when a review is submitted; stamped only after every parent/child/document edit succeeds; a non-empty value while status/outcome are RS enables re-review |
-| (status) | `gcp_requeststatus` | `1` = New |
+| Stage | `gcp_requeststatus` | `1` = New. This choice drives the request workflow. |
+| Status | `gcp_ticketstatus` | `100000000` = Open on successful submission. The workflow writes `100000001` = Closed in the same transaction as a successful acknowledgement (`10`) or endorsement (`12`). Persistence is enabled per portal via `REQUEST_TICKET_STATUS_ENABLED_PORTALS`. |
 | Requestor (contact) | `gcp_RequestorName@odata.bind` → `contacts` | skipped unless a GUID |
 | Company | `gcp_Company@odata.bind` → `accounts` | logged-in user's parent account |
 | Project | `gcp_Project@odata.bind` → `gcp_projectses` | |

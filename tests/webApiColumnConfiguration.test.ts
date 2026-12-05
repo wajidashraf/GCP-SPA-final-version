@@ -99,12 +99,15 @@ test('source audit covers each table service and real payloads including dynamic
   assert.deepEqual(services.filter((file) => !registered.has(file)), [], 'Register new table services in the source audit.');
   const written = new Set(inventory.filter((use) => use.kind === 'write').map((use) => `${use.table}.${use.column}`));
   for (const column of [
-    'gcp_request.gcp_RequestorName', 'gcp_request.gcp_Reviewedby',
+    'gcp_request.gcp_RequestorName',
     'gcp_request.gcp_project_name', 'gcp_request.gcp_requestoremail',
     'gcp_rtprequest.gcp_client_name_text', 'gcp_pblbidders.gcp_pblbiddername',
-    'gcp_engagements.gcp_Slot', 'gcp_signature.gcp_Signatory',
+    'gcp_engagements.gcp_Slot',
     'gcp_slot.gcp_Attendee', 'gcp_slot.gcp_Attendee_1', 'gcp_slot.gcp_Attendee_2',
   ]) assert.ok(written.has(column), `Audit must inspect actual write ${column}.`);
+  for (const column of ['gcp_request.gcp_Reviewedby', 'gcp_request.gcp_Verified_by', 'gcp_signature.gcp_Signatory']) {
+    assert.equal(written.has(column), false, `Protected workflow write ${column} must use the authorized server action.`);
+  }
   for (const column of ['gcp_Attendee', 'gcp_Attendee_1', 'gcp_Attendee_2']) {
     assert.ok(inventory.some((use) => use.table === 'gcp_slot' && use.column === column &&
       use.kind === 'write' && read(use.source).split(/\r?\n/)[use.line - 1].includes('ATTENDEE_NAV_PROPS')),

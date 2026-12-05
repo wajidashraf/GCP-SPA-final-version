@@ -9,6 +9,7 @@
 // Function; its link is persisted on the parent request's gcp_documentsurl
 // column, tagged with the field it belongs to.
 
+import { createSubmissionRunner, type SubmissionProgress } from '../../shared/workflowApi';
 import {
   createRequest,
   updateRequest,
@@ -53,9 +54,10 @@ type SubmitStspOptions = {
   existingRequestId?: string | null;
 };
 
-const submitStspRequest = async (
+const submitStspRequest = createSubmissionRunner(async (
   data: StspFormState,
-  options: SubmitStspOptions = {}
+  options: SubmitStspOptions = {},
+  progress: SubmissionProgress,
 ): Promise<SubmitResult> => {
   const companyAccountId = data.companyId || null;
   const projectId = data.projectId || null;
@@ -84,6 +86,7 @@ const submitStspRequest = async (
           projectId,
         },
       });
+  progress.parentSaved(created.id);
 
   // Step 2 — gcp_stsprequest bound to the parent. Repeatable / dynamic-table
   // inputs are already JSON strings in form state, so they persist as-is.
@@ -142,7 +145,7 @@ const submitStspRequest = async (
     requestId: created.id,
     stspRequestId: stspCreated.id,
   };
-};
+});
 
 // ── Edit mode ────────────────────────────────────────────────────────────────
 // Reverse of the create mapping above: hydrate the form state from a loaded

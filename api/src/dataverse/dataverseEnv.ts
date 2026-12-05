@@ -21,6 +21,8 @@ import { getDataverseUrlForPortal, getPowerPageSiteIdForPortal } from '../config
 
 /** Per-invocation context pinned for the issuing portal. */
 interface PortalContext {
+  /** Validated issuing portal origin; never inferred from a request body. */
+  portalBaseUrl: string;
   /** Dataverse base URL backing the portal (no trailing slash). */
   dataverseUrl: string;
   /** Power Pages site id used to scope web-role queries, if configured. */
@@ -39,6 +41,7 @@ const storage = new AsyncLocalStorage<PortalContext>();
 export const runForPortal = <T>(portalBaseUrl: string, fn: () => Promise<T>): Promise<T> =>
   storage.run(
     {
+      portalBaseUrl: new URL(portalBaseUrl).origin,
       dataverseUrl: getDataverseUrlForPortal(portalBaseUrl).replace(/\/+$/, ''),
       siteId: getPowerPageSiteIdForPortal(portalBaseUrl),
     },
@@ -52,3 +55,6 @@ export const currentDataverseUrl = (): string | undefined =>
 /** The Power Pages site id pinned for this invocation, or undefined if unset. */
 export const currentPowerPageSiteId = (): string | undefined =>
   storage.getStore()?.siteId;
+
+export const currentPortalBaseUrl = (): string | undefined =>
+  storage.getStore()?.portalBaseUrl;

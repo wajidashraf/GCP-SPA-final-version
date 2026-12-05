@@ -11,7 +11,7 @@ import {
   type OutcomeValue,
   type RequestCategoryValue,
   type RequestStatusValue,
-} from '../data/requestChoices';
+} from '../data/requestChoices.ts';
 import type { MatterChoice } from '../data/matterChoices';
 import type { SoaCodeValue } from '../data/soaChoices';
 

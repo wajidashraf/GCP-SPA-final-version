@@ -94,6 +94,10 @@ export const createBookingIo = (): BookingIo => ({
   listAllEngagements: () => readBookingCollection(`gcp_engagementses?$select=${ENGAGEMENT_SELECT}&$orderby=gcp_engagementdate desc,createdon desc`),
   isAdmin: isAdminByContactId,
   ensureConcurrency,
+  prepareTransaction: async (operations, context) => {
+    const { prepareBookingSlaTransaction } = await import('../sla/bookingIntegration.js');
+    return prepareBookingSlaTransaction(operations, context);
+  },
   transact: executeChangeSet,
   now: Date.now,
 });

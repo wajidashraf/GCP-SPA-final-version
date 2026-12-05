@@ -15,7 +15,7 @@ export interface DefaultTemplate {
   blocks: EmailBlock[];
 }
 
-export const DEFAULT_TEMPLATES: readonly DefaultTemplate[] = [
+const BASE_TEMPLATES: readonly DefaultTemplate[] = [
   // ──────────────────────────────────────────────────────────────────────────
   // request_submitted
   // ──────────────────────────────────────────────────────────────────────────
@@ -83,7 +83,7 @@ export const DEFAULT_TEMPLATES: readonly DefaultTemplate[] = [
       { type: 'heading', text: 'Request Verified' },
       {
         type: 'paragraph',
-        text: 'Your request has been reviewed by the verifier and is now moving to the review stage.',
+        text: 'The verifier has recorded an update to your request. Check the status and any action instructions below.',
       },
       {
         type: 'fields',
@@ -210,7 +210,51 @@ export const DEFAULT_TEMPLATES: readonly DefaultTemplate[] = [
       { type: 'button', label: 'View Request', href: '{{viewLink}}' },
     ],
   },
+  {
+    eventKey: 'engagement_booked',
+    recipientRole: 'reviewer',
+    subject: 'Engagement Booked — Review Required: {{requestName}}',
+    blocks: [
+      { type: 'heading', text: 'Engagement Booked' },
+      { type: 'paragraph', text: 'An engagement slot has been booked for a request requiring your review.' },
+      { type: 'fields', rows: [{ label: 'Reference', value: '{{requestNumber}}' }, { label: 'Request', value: '{{requestName}}' }, { label: 'Status', value: '{{requestStatus}}' }] },
+      { type: 'button', label: 'Review Request', href: '{{viewLink}}' },
+    ],
+  },
+  {
+    eventKey: 'sla_reminder',
+    recipientRole: 'responsible',
+    subject: 'Action Due Soon: {{requestName}}',
+    blocks: [
+      { type: 'heading', text: 'Action Due Soon' },
+      { type: 'paragraph', text: 'A pending action for this request is approaching its deadline.' },
+      { type: 'fields', rows: [{ label: 'Reference', value: '{{requestNumber}}' }, { label: 'Request', value: '{{requestName}}' }] },
+      { type: 'button', label: 'Open Request', href: '{{viewLink}}' },
+    ],
+  },
+  {
+    eventKey: 'sla_breached',
+    recipientRole: 'responsible',
+    subject: 'Action Overdue: {{requestName}}',
+    blocks: [
+      { type: 'heading', text: 'Action Overdue' },
+      { type: 'paragraph', text: 'The deadline for a pending action has passed. Complete the action as soon as possible.' },
+      { type: 'fields', rows: [{ label: 'Reference', value: '{{requestNumber}}' }, { label: 'Request', value: '{{requestName}}' }] },
+      { type: 'button', label: 'Open Request', href: '{{viewLink}}' },
+    ],
+  },
 ];
+
+// Existing admin template wording is never rewritten. Defaults and the editor's
+// preview expose the committed audience/action instructions and deadline tokens.
+export const DEFAULT_TEMPLATES: readonly DefaultTemplate[] = BASE_TEMPLATES.map(template => ({
+  ...template,
+  blocks: [
+    ...template.blocks,
+    { type: 'paragraph', text: '{{slaInstruction}}' },
+    { type: 'fields', rows: [{ label: 'Action', value: '{{slaAction}}' }, { label: 'Deadline', value: '{{slaDueAt}}' }] },
+  ],
+}));
 
 /** Return default templates for a given event key. */
 export const getDefaultTemplatesForEvent = (eventKey: string): DefaultTemplate[] =>

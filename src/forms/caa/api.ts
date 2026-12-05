@@ -9,6 +9,7 @@
 // SharePoint by the upload Function and their links are persisted on the parent
 // request's gcp_documentsurl column, tagged with the field they belong to.
 
+import { createSubmissionRunner, type SubmissionProgress } from '../../shared/workflowApi';
 import {
   createRequest,
   updateRequest,
@@ -65,9 +66,10 @@ type SubmitCaaOptions = {
   existingRequestId?: string | null;
 };
 
-const submitCaaRequest = async (
+const submitCaaRequest = createSubmissionRunner(async (
   data: CaaFormState,
-  options: SubmitCaaOptions = {}
+  options: SubmitCaaOptions = {},
+  progress: SubmissionProgress,
 ): Promise<SubmitResult> => {
   const companyAccountId = data.companyId || null;
   const projectId = data.projectId || null;
@@ -96,6 +98,7 @@ const submitCaaRequest = async (
           projectId,
         },
       });
+  progress.parentSaved(created.id);
 
   // Step 2 — gcp_caarequest bound to the parent. DynamicRowFields inputs are
   // already JSON strings in form state, so they persist as-is.
@@ -182,7 +185,7 @@ const submitCaaRequest = async (
     requestId: created.id,
     caaRequestId: caaCreated.id,
   };
-};
+});
 
 // ── Edit mode ────────────────────────────────────────────────────────────────
 // Reverse of the create mapping above: hydrate the form state from a loaded

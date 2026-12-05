@@ -15,6 +15,7 @@ type SignatureModalProps = {
   memberEmail: string;
   requestId: string;
   contactId: string | null;
+  section: 'prepare' | 'confirm' | 'hoc';
   loginHint?: string;
   onHide: () => void;
   onSaved: () => void;
@@ -31,6 +32,7 @@ const SignatureModal = ({
   memberEmail,
   requestId,
   contactId,
+  section,
   loginHint,
   onHide,
   onSaved,
@@ -46,10 +48,12 @@ const SignatureModal = ({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const isDrawingRef = useRef(false);
   const lastPtRef = useRef<{ x: number; y: number } | null>(null);
+  const uploadedSignatureRef = useRef<string | null>(null);
 
   // Reset state on open.
   useEffect(() => {
     if (show) {
+      uploadedSignatureRef.current = null;
       setActiveTab('draw');
       setHasDrawn(false);
       setUploadFile(null);
@@ -68,6 +72,7 @@ const SignatureModal = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+    uploadedSignatureRef.current = null;
     setHasDrawn(false);
   }, [show, activeTab]);
 
@@ -108,6 +113,7 @@ const SignatureModal = ({
       const canvas = canvasRef.current;
       if (!canvas) return;
       e.preventDefault();
+      uploadedSignatureRef.current = null;
       isDrawingRef.current = true;
       lastPtRef.current = getCanvasPoint(e, canvas);
     },
@@ -144,6 +150,7 @@ const SignatureModal = ({
   }, []);
 
   const clearCanvas = () => {
+    uploadedSignatureRef.current = null;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -175,6 +182,7 @@ const SignatureModal = ({
   };
 
   const chooseUploadFile = (file: File | null) => {
+    uploadedSignatureRef.current = null;
     setError(null);
     setUploadImageReady(false);
     if (!file) {
@@ -210,19 +218,24 @@ const SignatureModal = ({
           'File upload is not configured. Contact your administrator.',
         );
       }
-      const file = await getSignatureFile();
-
-      const uploaded = await uploadFileToSharePoint(
-        file,
-        { entityType: 'signatures', requestId, loginHint },
-        (pct) => setProgress(pct),
-      );
+      // Preserve the uploaded image across an uncertain action result. Retrying
+      // the same image must reconcile the same server operation.
+      if (!uploadedSignatureRef.current) {
+        const file = await getSignatureFile();
+        const uploaded = await uploadFileToSharePoint(
+          file,
+          { entityType: 'signatures', requestId, loginHint },
+          (pct) => setProgress(pct),
+        );
+        uploadedSignatureRef.current = toSharePointDownloadUrl(uploaded.webUrl);
+      }
 
       await createSignature({
         requestId,
         signatoryEmail: memberEmail,
         signatoryContactId: contactId,
-        signUrl: toSharePointDownloadUrl(uploaded.webUrl),
+        section,
+        signUrl: uploadedSignatureRef.current,
       });
 
       onSaved();

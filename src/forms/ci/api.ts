@@ -7,6 +7,7 @@
 //      `gcp_Request@odata.bind` plus the Project and Company lookups.
 //      gcp_company is REQUIRED on the child, so companyAccountId must be present.
 
+import { createSubmissionRunner, type SubmissionProgress } from '../../shared/workflowApi';
 import {
   createRequest,
   updateRequest,
@@ -51,9 +52,10 @@ type SubmitCiOptions = {
   existingRequestId?: string | null;
 };
 
-const submitCiRequest = async (
+const submitCiRequest = createSubmissionRunner(async (
   data: CiFormState,
-  options: SubmitCiOptions = {}
+  options: SubmitCiOptions = {},
+  progress: SubmissionProgress,
 ): Promise<SubmitResult> => {
   const companyAccountId = data.companyId || null;
   const projectId = data.projectId || null;
@@ -82,6 +84,7 @@ const submitCiRequest = async (
           projectId,
         },
       });
+  progress.parentSaved(created.id);
 
   // Step 2–5 — gcp_requestcigcp bound to the parent.
   // (This table has no gcp_soacode column — SOA code lives on gcp_request.)
@@ -128,7 +131,7 @@ const submitCiRequest = async (
     requestId: created.id,
     ciRequestId: ciCreated.id,
   };
-};
+});
 
 // ── Edit mode ────────────────────────────────────────────────────────────────
 // Reverse of the create mapping above: hydrate the form state from a loaded

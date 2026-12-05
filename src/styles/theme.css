@@ -1678,6 +1678,11 @@ tr:last-child td {
   padding: 2rem 0;
 }
 
+.rq-container {
+  max-width: 1600px;
+  padding-inline: clamp(1rem, 3vw, 2.5rem);
+}
+
 .rq-header {
   position: relative;
   overflow: hidden;
@@ -1898,14 +1903,16 @@ tr:last-child td {
 /* ---------- Table ---------- */
 
 .rq-table-wrap {
+  position: relative;
   border: 1px solid var(--color-border, #e5e7eb);
   border-radius: 12px;
-  overflow: hidden;
+  overflow-x: auto;
   background: var(--color-bg-primary, #ffffff);
 }
 
 .rq-table {
   width: 100%;
+  min-width: 1120px;
   border-collapse: collapse;
   font-size: 0.65rem;
 }
@@ -1957,14 +1964,15 @@ tr:last-child td {
 }
 
 /* Column widths */
-.col-req        { width: 11%; }
-.col-submission { width: 10%; }
-.col-matter     { width: 17%; }
-.col-requester  { width: 16%; }
-.col-project    { width: 11%; }
-.col-company    { width: 12%; }
-.col-status     { width: 10%; }
-.col-action     { width: 13%; }
+.rq-table .col-req        { width: 10%; }
+.rq-table .col-submission { width: 9%; }
+.rq-table .col-matter     { width: 16%; }
+.rq-table .col-requester  { width: 13%; }
+.rq-table .col-project    { width: 10%; }
+.rq-table .col-company    { width: 10%; }
+.rq-table .col-stage      { width: 13%; }
+.rq-table .col-status     { width: 7%; }
+.rq-table .col-action     { width: 12%; }
 
 /* ---------- Cell typography ---------- */
 

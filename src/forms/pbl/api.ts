@@ -8,6 +8,7 @@
 //      via `gcp_PBLRequest@odata.bind`. Justification (if <3 bidders) is
 //      stored on every bidder row per the table schema.
 
+import { createSubmissionRunner, type SubmissionProgress } from '../../shared/workflowApi';
 import {
   createRequest,
   updateRequest,
@@ -60,9 +61,10 @@ type SubmitPblOptions = {
   existingRequestId?: string | null;
 };
 
-const submitPblRequest = async (
+const submitPblRequest = createSubmissionRunner(async (
   data: PblFormState,
-  options: SubmitPblOptions = {}
+  options: SubmitPblOptions = {},
+  progress: SubmissionProgress,
 ): Promise<SubmitResult> => {
   const companyAccountId = data.companyId || null;
   const projectId = data.projectId || null;
@@ -94,6 +96,7 @@ const submitPblRequest = async (
             },
           })
         ).id;
+  progress.parentSaved(requestId);
 
   // Step 2 — gcp_pblrequest bound to the parent. Per spec, only the project
   // lookup, project code, and procurement method live on this table; the
@@ -153,7 +156,7 @@ const submitPblRequest = async (
     pblRequestId: pblCreated.id,
     bidderIds,
   };
-};
+});
 
 // ── Edit mode ────────────────────────────────────────────────────────────────
 // Reverse of the create mapping above: hydrate the form state from a loaded

@@ -10,6 +10,7 @@
 // form state, so it persists as-is into the multiline-text column
 // gcp_workitementry.
 
+import { createSubmissionRunner, type SubmissionProgress } from '../../shared/workflowApi';
 import {
   createRequest,
   updateRequest,
@@ -54,9 +55,10 @@ type SubmitRpccaOptions = {
   existingRequestId?: string | null;
 };
 
-const submitRpccaRequest = async (
+const submitRpccaRequest = createSubmissionRunner(async (
   data: RpccaFormState,
-  options: SubmitRpccaOptions = {}
+  options: SubmitRpccaOptions = {},
+  progress: SubmissionProgress,
 ): Promise<SubmitResult> => {
   const companyAccountId = data.companyId || null;
   const projectId = data.projectId || null;
@@ -85,6 +87,7 @@ const submitRpccaRequest = async (
           projectId,
         },
       });
+  progress.parentSaved(created.id);
 
   // Step 2 — gcp_rpccarequestgcp bound to the parent. The Work Item Entry grid is
   // already a JSON string in form state, so it persists as-is.
@@ -114,7 +117,7 @@ const submitRpccaRequest = async (
     requestId: created.id,
     rpccaRequestId: rpccaCreated.id,
   };
-};
+});
 
 // ── Edit mode ────────────────────────────────────────────────────────────────
 // Reverse of the create mapping above: hydrate the form state from a loaded

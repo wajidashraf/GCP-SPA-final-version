@@ -1,23 +1,18 @@
 // src/shared/services/signatureService.ts
-// CRUD service for the gcp_signatures table.
-//
-// Power Pages site settings: Webapi/gcp_signature/enabled = true
-// Table permissions: Authenticated users may read signatures. Configured
-// signatories may create through the Working GCPC, Reviewer, Verifier, or
-// Administrators web roles; the UI also matches the signed-in email to the
-// configured signatory member before offering the signing action.
+// Signature reads and helpers. Workflow reads use fresh authorized server
+// evidence; creation and confirmation use an atomic server action that derives
+// the actor and validates the assigned signature section. Same-origin access is
+// retained for read-only legacy history and saved-image discovery.
 
 import {
   buildODataQuery,
   escapeODataString,
-  extractRecordId,
   includeFormattedValues,
-  odataBind,
   powerPagesFetch,
-  powerPagesFetchResponse,
 } from '../powerPagesApi.ts';
 import type { ODataListResponse } from '../powerPagesApi.ts';
 import { collectRequestPages } from '../requestHistory.ts';
+import { executeWorkflowAction, loadWorkflowSignatures } from '../workflowApi.ts';
 
 const ENTITY_SET = 'gcp_signatures';
 const BASE_URL = `/_api/${ENTITY_SET}`;
@@ -40,6 +35,8 @@ type GcpSignature = {
   signatoryName: string | null;
   signUrl: string | null;
   createdOn: string | null;
+  /** Undefined is a legacy untracked row; null is unverified tracked evidence. */
+  section?: 'prepare' | 'confirm' | 'hoc' | null;
 };
 
 type CreateSignatureInput = {
@@ -47,6 +44,8 @@ type CreateSignatureInput = {
   signatoryEmail: string;
   signatoryContactId: string | null;
   signUrl: string;
+  section?: 'prepare' | 'confirm' | 'hoc';
+  existingSignatureId?: string;
 };
 
 type ReusableSignatureInput = {
@@ -126,6 +125,20 @@ const findLatestUsableSignature = (
   signatures: readonly GcpSignature[],
 ): GcpSignature | null => signatures.find(isUsableSignature) ?? null;
 
+/** Editable acceptance needs this actor's signature; read-only views retain history. */
+const selectHocSignature = (
+  signatures: readonly GcpSignature[],
+  actorContactId?: string | null,
+): GcpSignature | null => {
+  if (actorContactId !== undefined && !isGuid(actorContactId)) return null;
+  return signatures.find(signature =>
+    normalizeSignatoryEmail(signature.signatoryEmail ?? '') === 'hoc' &&
+    (signature.section === undefined || signature.section === 'hoc') &&
+    isUsableSignature(signature) &&
+    (actorContactId === undefined || signature.signatoryContactId?.toLowerCase() === actorContactId.toLowerCase()),
+  ) ?? null;
+};
+
 const getSignatureBoxState = (
   currentSignature: GcpSignature | undefined,
   reusableSignature: GcpSignature | null,
@@ -158,7 +171,9 @@ const buildLatestReusableSignatureQuery = (
   const identityFilter = identity.kind === 'hoc'
     ? `(_gcp_signatory_value eq ${identity.contactId} and gcp_name eq '${escapedKey}')`
     : identity.contactId
-      ? `((_gcp_signatory_value eq ${identity.contactId}) or (_gcp_signatory_value eq null and gcp_name eq '${escapedKey}'))`
+      // HOC evidence is a separate identity. Do not offer an image the ordinary
+      // signature action will reject; its own email-only legacy fallback stays valid.
+      ? `((_gcp_signatory_value eq ${identity.contactId} and (gcp_name eq null or gcp_name ne 'HOC')) or (_gcp_signatory_value eq null and gcp_name eq '${escapedKey}'))`
       : `gcp_name eq '${escapedKey}'`;
 
   return buildODataQuery({
@@ -177,20 +192,19 @@ const listSignaturesForRequest = async (
   requestId: string,
 ): Promise<GcpSignature[]> => {
   if (!isGuid(requestId)) throw new Error('A valid request ID is required.');
-  const query = buildODataQuery({
-    select: SIGNATURE_SELECT,
-    filter: `_gcp_request_value eq ${requestId}`,
-    orderby: 'createdon asc',
-  });
-  return collectRequestPages(async (nextLink) => {
-    const res = await powerPagesFetch<ODataListResponse<GcpSignatureEntity>>(
-      nextLink ?? `${BASE_URL}${query}`,
-      { method: 'GET', headers: includeFormattedValues() },
+  return loadWorkflowSignatures(requestId);
+};
+
+/** Read-only legacy history access; workflow decisions use the fresh scoped service above. */
+const listSignatureHistoryForRequest = async (requestId: string): Promise<GcpSignature[]> => {
+  if (!isGuid(requestId)) throw new Error('A valid request ID is required.');
+  const query = buildODataQuery({ select: SIGNATURE_SELECT, filter: `_gcp_request_value eq ${requestId}`, orderby: 'createdon asc' });
+  return collectRequestPages(async nextLink => {
+    const response = await powerPagesFetch<ODataListResponse<GcpSignatureEntity>>(
+      nextLink ?? `${BASE_URL}${query}`, { method: 'GET', headers: includeFormattedValues() },
     );
-    if (!res || !Array.isArray(res.value)) {
-      throw new Error('Signature history returned an invalid response. Retry loading the history.');
-    }
-    return { items: res.value.map(mapSignature), nextLink: res['@odata.nextLink'] };
+    if (!response || !Array.isArray(response.value)) throw new Error('Signature history returned an invalid response. Retry loading the history.');
+    return { items: response.value.map(mapSignature), nextLink: response['@odata.nextLink'] };
   });
 };
 
@@ -210,40 +224,34 @@ const listLatestReusableSignature = async (
 const createSignature = async (
   input: CreateSignatureInput,
 ): Promise<string> => {
-  const body: Record<string, unknown> = {
-    // gcp_name stores the signatory email for easy matching on read.
-    gcp_name: input.signatoryEmail,
-    gcp_signurl: input.signUrl,
-    'gcp_Request@odata.bind': odataBind('gcp_requests', input.requestId),
-  };
-  if (isGuid(input.signatoryContactId)) {
-    body['gcp_Signatory@odata.bind'] = odataBind(
-      'contacts',
-      input.signatoryContactId,
-    );
-  }
-  const res = await powerPagesFetchResponse(BASE_URL, {
-    method: 'POST',
-    json: body,
+  const result = await saveSignatureAction(input);
+  return result.signatureId!;
+};
+
+const saveSignatureAction = async (input: CreateSignatureInput) => {
+  if (!input.section) throw new Error('The signature section must be selected before signing.');
+  return executeWorkflowAction(input.requestId, 'signature', {
+    section: input.section,
+    ...(input.existingSignatureId ? { existingSignatureId: input.existingSignatureId } : { signUrl: input.signUrl }),
   });
-  const id = extractRecordId(res);
-  if (!id) throw new Error('Create succeeded but no record ID was returned.');
-  return id;
 };
 
 const confirmReusableSignature = async (
   input: CreateSignatureInput,
-  io: SignatureConfirmationIo = {
-    listForRequest: listSignaturesForRequest,
-    create: createSignature,
-  },
+  io?: SignatureConfirmationIo,
 ): Promise<ConfirmReusableSignatureResult> => {
+  if (!io) {
+    if (!input.existingSignatureId) throw new Error('The saved signature identity is required for confirmation.');
+    const result = await saveSignatureAction(input);
+    return { signatureId: result.signatureId!, alreadySigned: result.duplicate };
+  }
   const identity = resolveSignatureIdentity(
     input.signatoryEmail,
     input.signatoryContactId,
   );
   const existing = (await io.listForRequest(input.requestId)).find(
     (signature) => {
+      if (input.section && signature.section !== undefined && signature.section !== input.section) return false;
       if (!isUsableSignature(signature)) return false;
       if (signature.signatoryEmail == null) return false;
       const keyMatches =
@@ -273,21 +281,19 @@ const confirmReusableSignature = async (
 // Only admin/reviewer roles should call this after signature thresholds are met.
 
 const completeReview = async (requestId: string): Promise<void> => {
-  await powerPagesFetch<void>(`/_api/gcp_requests(${requestId})`, {
-    method: 'PATCH',
-    json: { gcp_requeststatus: 6 },
-    headers: { 'If-Match': '*' },
-  });
+  await executeWorkflowAction(requestId, 'complete_review', {});
 };
 
 export {
   listSignaturesForRequest,
+  listSignatureHistoryForRequest,
   listLatestReusableSignature,
   buildLatestReusableSignatureQuery,
   createSignature,
   confirmReusableSignature,
   isUsableSignature,
   findLatestUsableSignature,
+  selectHocSignature,
   getSignatureBoxState,
   completeReview,
   ENTITY_SET as SIGNATURE_ENTITY_SET,

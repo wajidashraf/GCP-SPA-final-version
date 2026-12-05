@@ -18,7 +18,8 @@ type RecipientRole =
   | 'reviewer'
   | 'working_gcpc'
   | 'endorser'
-  | 'hoc';
+  | 'hoc'
+  | 'responsible';
 
 const recipientRoleLabels: Record<RecipientRole, string> = {
   requester: 'Requester',
@@ -27,6 +28,7 @@ const recipientRoleLabels: Record<RecipientRole, string> = {
   working_gcpc: 'Working GCPC',
   endorser: 'Endorser',
   hoc: 'HOC',
+  responsible: 'Current responsible person',
 };
 
 // Recipient role → web-role name (must match src/data/webRoles.ts). `requester` is
@@ -38,6 +40,7 @@ const recipientRoleWebRole: Record<RecipientRole, string | null> = {
   working_gcpc: 'Working GCPC',
   endorser: 'Endorser',
   hoc: 'HOC',
+  responsible: null,
 };
 
 // ── Placeholders ──────────────────────────────────────────────────────────────
@@ -60,6 +63,10 @@ const commonPlaceholders: readonly Placeholder[] = [
   { token: 'requestorEmail', label: 'Requester Email', sample: 'aisha.rahman@example.com' },
   { token: 'submissionDate', label: 'Submission Date', sample: '12 June 2026, 3:45 PM (MYT)' },
   { token: 'viewLink', label: 'View Request Link', sample: 'https://portal.example.com/requests/REQ-001042' },
+  { token: 'slaAction', label: 'Required Action', sample: 'Verify this request' },
+  { token: 'slaDueAt', label: 'Committed Deadline (MYT)', sample: 'Tuesday, 3 November 2026, 4:00 pm (MYT)' },
+  { token: 'slaDueAtIso', label: 'Committed Deadline (UTC)', sample: '2026-11-03T08:00:00.000Z' },
+  { token: 'slaInstruction', label: 'Action and Deadline Instructions', sample: 'Verify this request by Tuesday, 3 November 2026, 4:00 pm (MYT).' },
 ] as const;
 
 const verifyPlaceholders: readonly Placeholder[] = [
@@ -104,7 +111,7 @@ const emailEvents = [
     key: 'request_verified',
     label: 'Request Verified',
     description: 'Sent after a verifier completes verification.',
-    recipientRoles: ['reviewer', 'requester'],
+    recipientRoles: ['requester'],
     placeholders: [...commonPlaceholders, ...verifyPlaceholders],
   },
   {
@@ -120,6 +127,27 @@ const emailEvents = [
     description: "Sent after a reviewer records the review decision.",
     recipientRoles: ['requester', 'working_gcpc'],
     placeholders: [...commonPlaceholders, ...verifyPlaceholders, ...reviewPlaceholders],
+  },
+  {
+    key: 'engagement_booked',
+    label: 'Engagement Booked',
+    description: 'Sent to the current reviewers for the selected engagement slot after booking succeeds.',
+    recipientRoles: ['reviewer'],
+    placeholders: commonPlaceholders,
+  },
+  {
+    key: 'sla_reminder',
+    label: 'Action Due Soon',
+    description: 'Sent once per deadline revision to each current person responsible for the pending action.',
+    recipientRoles: ['responsible'],
+    placeholders: commonPlaceholders,
+  },
+  {
+    key: 'sla_breached',
+    label: 'Action Overdue',
+    description: 'Sent after the committed deadline to each current person responsible for the pending action.',
+    recipientRoles: ['responsible'],
+    placeholders: commonPlaceholders,
   },
 ] as const satisfies readonly EmailEvent[];
 
@@ -160,8 +188,11 @@ const defaultTemplate = (
           { label: 'Request Name', value: '{{requestName}}' },
           { label: 'Request Type', value: '{{requestType}}' },
           { label: 'Status', value: '{{requestStatus}}' },
+          { label: 'Required Action', value: '{{slaAction}}' },
+          { label: 'Deadline', value: '{{slaDueAt}}' },
         ],
       },
+      { type: 'paragraph', text: '{{slaInstruction}}' },
       { type: 'button', label: 'View Request', href: '{{viewLink}}' },
     ],
   };

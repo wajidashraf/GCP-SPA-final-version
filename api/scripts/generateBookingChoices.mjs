@@ -8,7 +8,10 @@ const choices = {};
 for (const [file, exportsToInclude] of [
   ['engagementChoices.ts', ['engagementTypeChoices', 'ENGAGEMENT_TYPE_PHYSICAL', 'ENGAGEMENT_STATUS_CANCELLED', 'ENGAGEMENT_STATUS_SCHEDULED', 'ENGAGEMENT_STATUS_COMPLETED']],
   ['slotChoices.ts', ['SLOT_STATUS_AVAILABLE', 'SLOT_STATUS_BOOKED']],
-  ['requestChoices.ts', ['requestStatusChoices']],
+  ['requestChoices.ts', ['requestStatusChoices', 'requestCategoryChoices', 'requestTicketStatusChoices']],
+  ['matterChoices.ts', ['matterChoices']],
+  ['signatoryChoices.ts', ['signatoryGroupChoices']],
+  ['../shared/requestChildSources.ts', ['REQUEST_CHILD_SOURCE_BY_KIND', 'PBL_BIDDER_SOURCE']],
 ]) {
   const source = await readFile(new URL(`../../src/data/${file}`, import.meta.url), 'utf8');
   const compiled = ts.transpileModule(source, {

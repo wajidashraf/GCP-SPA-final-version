@@ -6,6 +6,7 @@ import {
   Building2,
   CalendarCheck,
   CalendarDays,
+  Clock3,
   CheckSquare,
   CircleAlert,
   ClipboardCheck,
@@ -85,7 +86,8 @@ import { isAdmin, hasRole } from "../utils/authorization";
 import { hasEditForm } from "../forms/editRegistry";
 import { AddSuggestionModal } from "../components/suggestions/AddSuggestionModal";
 import { SuggestionsViewModal } from "../components/suggestions/SuggestionsViewModal";
-import { SignatureSection } from "../components/signatures";
+import { CompletedReviewSignatures, SignatureSection } from "../components/signatures";
+import { hasCompletedSignatureReview } from "../shared/reviewSignatureHistory";
 import { getRequestsReturnPath } from "../shared/requestListState";
 import { canCreateEngagementBooking, canRescheduleEngagementBooking, isRequestOwnerOrAdmin } from '../shared/engagementBookingPolicy';
 import { useRequestEngagements } from '../shared/hooks/useRequestEngagements';
@@ -93,6 +95,9 @@ import { printRequestRecord } from '../shared/requestPrint';
 import { getRequestStatusDisplayLabel } from '../shared/requestStatusPresentation';
 import { combineDetailRecordFields } from '../shared/requestDetailRecordFields';
 import { ENGAGEMENT_STATUS_SCHEDULED } from '../data/engagementChoices';
+import { useSlaSummaries } from '../shared/hooks/useSlaSummaries';
+import SlaDetails from '../components/sla/SlaDetails';
+import SlaTimeLabel from '../components/sla/SlaTimeLabel';
 
 const statusClass: Record<string, string> = {
   New: "status-new",
@@ -300,6 +305,9 @@ export default function RequestDetail() {
   }, [request, authLoading, user]);
 
   const accessibleRequestId = !authLoading && !accessDenied ? request?.id : null;
+  const sla = useSlaSummaries(accessibleRequestId ? [accessibleRequestId] : [], request);
+  const [showSlaDetails, setShowSlaDetails] = useState(false);
+  useEffect(() => { setShowSlaDetails(false); }, [id]);
   const bookingActor = { contactId: user?.contactId, isAdmin: isAdmin() };
   const bookingHistory = useRequestEngagements(accessibleRequestId, !!request && isRequestOwnerOrAdmin(request.requestorContactId, bookingActor));
   const bookingRequest = request ? { ...request, ...bookingHistory.bookingRequest } : null;
@@ -600,7 +608,7 @@ export default function RequestDetail() {
     <section className="rd-page rd-request-record" ref={recordRef} key={id}
       data-request-id={accessibleRequestId ?? ''} data-print-ready={!printBlocked && !!accessibleRequestId ? 'true' : 'false'}>
       <div className="container">
-        <div className="rd-back">
+        <div className="rd-back rd-back-with-sla">
           <button
             type="button"
             className="rd-back-link"
@@ -609,6 +617,7 @@ export default function RequestDetail() {
             <ArrowLeft size={16} aria-hidden="true" />
             Back to requests
           </button>
+          {accessibleRequestId ? <SlaTimeLabel summary={sla.summaries.get(accessibleRequestId.toLowerCase())} now={sla.now} loading={sla.loading} error={sla.error} /> : null}
         </div>
 
         {isLoading && !request ? (
@@ -724,8 +733,11 @@ export default function RequestDetail() {
                   Acknowledged
                 </span>
               ) : null}
-              {canEdit || canEditBooking || canPrint ? (
+              {accessibleRequestId ? (
                 <div className="rd-recordbar-actions no-print" role="group" aria-label="Request actions">
+                  <button type="button" className="rd-recordbar-edit no-print" onClick={() => setShowSlaDetails(true)}>
+                    <Clock3 size={14} aria-hidden="true" /> SLA Details
+                  </button>
                   {canEdit ? (
                     <button
                       type="button"
@@ -749,6 +761,7 @@ export default function RequestDetail() {
                 </div>
               ) : null}
             </div>
+            <SlaDetails show={showSlaDetails} onHide={() => setShowSlaDetails(false)} summary={sla.summaries.get(request.id.toLowerCase())} now={sla.now} loading={sla.loading} error={sla.error} onRefresh={sla.refresh} />
             {printError ? (
               <InlineMessage tone="error" title="Request could not be printed" className="no-print">
                 {printError}
@@ -959,6 +972,10 @@ export default function RequestDetail() {
                         </p>
                       ) : null}
                       </DetailSection>
+
+                      {hasCompletedSignatureReview(request.status, request.decisionCode) ? (
+                        <CompletedReviewSignatures key={request.id} requestId={request.id} />
+                      ) : null}
 
                       {verifierInfoLoaded &&
                       !verifierInfoError &&

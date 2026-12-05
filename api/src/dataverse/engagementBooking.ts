@@ -23,7 +23,17 @@ export interface BookingIo {
   isAdmin: (contactId: string) => Promise<boolean>;
   ensureConcurrency: () => Promise<void>;
   transact: (operations: readonly ChangeSetOperation[]) => Promise<void>;
+  /** Enrich the guarded parent write before the existing atomic transaction. */
+  prepareTransaction?: (operations: readonly ChangeSetOperation[], context: BookingTransactionContext) => Promise<readonly ChangeSetOperation[]>;
   now: () => number;
+}
+export interface BookingTransactionContext {
+  identity: BookingIdentity;
+  request: Row;
+  action: 'create' | 'reschedule' | 'cancel';
+  operationId?: string;
+  engagementId: string;
+  selectedSlotId: string | null;
 }
 export interface BookingResult {
   ok: true;
@@ -293,8 +303,11 @@ export const executeEngagementBooking = async (
   if (action === 'create') operations.unshift(requestGuard);
   else operations.push(requestGuard);
   await io.ensureConcurrency();
+  const prepared = io.prepareTransaction ? await io.prepareTransaction(operations, {
+    identity, request, action: action as BookingTransactionContext['action'], operationId, engagementId, selectedSlotId,
+  }) : operations;
   try {
-    await io.transact(operations);
+    await io.transact(prepared);
     return result;
   } catch (error) {
     // Conditional failures cannot be retried with new ETags. Only a repeated

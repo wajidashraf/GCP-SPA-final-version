@@ -7,6 +7,7 @@
 //      `gcp_Request@odata.bind` plus the Project and Company lookups. Carries the
 //      acknowledgement bit and name.
 
+import { createSubmissionRunner, type SubmissionProgress } from '../../shared/workflowApi';
 import {
   createRequest,
   updateRequest,
@@ -51,9 +52,10 @@ type SubmitRppOptions = {
   existingRequestId?: string | null;
 };
 
-const submitRppRequest = async (
+const submitRppRequest = createSubmissionRunner(async (
   data: RppFormState,
-  options: SubmitRppOptions = {}
+  options: SubmitRppOptions = {},
+  progress: SubmissionProgress,
 ): Promise<SubmitResult> => {
   const companyAccountId = data.companyId || null;
   const projectId = data.projectId || null;
@@ -82,6 +84,7 @@ const submitRppRequest = async (
           projectId,
         },
       });
+  progress.parentSaved(created.id);
 
   // Step 3 — gcp_rpprequest bound to the parent.
   // (This table has no gcp_soacode column — SOA code lives on gcp_request.)
@@ -110,7 +113,7 @@ const submitRppRequest = async (
     requestId: created.id,
     rppRequestId: rppCreated.id,
   };
-};
+});
 
 // ── Edit mode ────────────────────────────────────────────────────────────────
 // Reverse of the create mapping above: hydrate the form state from a loaded

@@ -83,7 +83,16 @@ const renderSubject = (subject: string, data: TemplateData): string =>
 
 /** Render the full branded HTML email for a set of blocks + data. */
 const renderEmailHtml = (blocks: EmailBlock[], data: TemplateData): string => {
-  const inner = blocks.map((b) => renderBlock(b, data)).join('\n');
+  let inner = blocks.map((b) => renderBlock(b, data)).join('\n');
+  // Saved custom templates may predate SLA. Keep their content intact while
+  // ensuring the server-provided instruction is visible in every notification.
+  const instruction = data.slaInstruction;
+  if (instruction?.trim()) {
+    const visibleText = inner.replace(/<br\/>/g, '\n').replace(/<[^>]*>/g, '');
+    if (!visibleText.includes(escapeHtml(instruction))) {
+      inner += '\n' + renderBlock({ type: 'paragraph', text: '{{slaInstruction}}' }, data);
+    }
+  }
   return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1.0"/></head>
 <body style="margin:0;padding:0;background:#f4f6f8;font-family:Segoe UI,Arial,sans-serif;">

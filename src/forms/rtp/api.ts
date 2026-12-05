@@ -7,6 +7,7 @@
 //   3. POST /_api/gcp_rtprequests — RTP details row, bound to (2) via
 //      `gcp_Request@odata.bind = /gcp_requests(<id>)`.
 
+import { createSubmissionRunner, type SubmissionProgress } from '../../shared/workflowApi';
 import {
   createProject,
   getProjectById,
@@ -58,9 +59,10 @@ type SubmitRtpOptions = {
   existingProjectId?: string | null;
 };
 
-const submitRtpRequest = async (
+const submitRtpRequest = createSubmissionRunner(async (
   data: RtpFormState,
-  options: SubmitRtpOptions = {}
+  options: SubmitRtpOptions = {},
+  progress: SubmissionProgress,
 ): Promise<SubmitResult> => {
   // `data.companyId` is now an Account GUID (set by the Company picker in
   // step 1). Treat empty string as no binding.
@@ -120,6 +122,7 @@ const submitRtpRequest = async (
           projectId: projectCreated.id,
         },
       });
+  progress.parentSaved(created.id);
 
   // Step 2 — POST the gcp_rtprequest child row, bound to the parent gcp_request
   // via the case-sensitive `gcp_Request@odata.bind` navigation property
@@ -179,7 +182,7 @@ const submitRtpRequest = async (
     rtpRecordId: rtpCreated.id,
     projectId: projectCreated.id,
   };
-};
+});
 
 // ── Edit mode ────────────────────────────────────────────────────────────────
 // Reverse of the create mapping above: hydrate the form state from a loaded

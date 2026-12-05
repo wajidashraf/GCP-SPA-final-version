@@ -4,6 +4,8 @@ import { matterChoices } from '../../data/matterChoices';
 import { parseDocuments } from '../../shared/documents';
 import type { DocumentLink } from '../../shared/documents';
 import type { SubmitResult } from '../multistep';
+import { createSubmissionRunner, hasPendingSubmissionFinalization, type SubmissionProgress } from '../../shared/workflowApi';
+import type { UpdatePblIds } from './api';
 import PblForm from './PblForm';
 import {
   loadPblFormState,
@@ -17,6 +19,16 @@ import {
   assertStillMissing,
   selectPblRepairPath,
 } from '../repairRequest';
+
+const repairPblBidders = createSubmissionRunner(async (
+  state: PblFormState,
+  ids: UpdatePblIds,
+  progress: SubmissionProgress,
+) => {
+  progress.parentSaved(ids.requestId);
+  await updatePblRequestFromState(state, ids);
+  return { requestId: ids.requestId };
+});
 
 /**
  * Edit-mode adapter for PBL requests. Resolves the matter, hydrates form state
@@ -83,7 +95,7 @@ const PblEditForm = ({
     documents: DocumentLink[]
   ): Promise<SubmitResult> => {
     if (editPurpose === 'repair') {
-      await assertStillMissing(request);
+      if (!hasPendingSubmissionFinalization(request.id)) await assertStillMissing(request);
       const repairPath = selectPblRepairPath({
         childCount: pbl ? 1 : 0,
         bidderCount: bidders.length,
@@ -95,7 +107,7 @@ const PblEditForm = ({
           documents,
         });
       } else if (repairPath === 'add-bidders' && pbl) {
-        await updatePblRequestFromState(state, {
+        await repairPblBidders(state, {
           requestId: request.id,
           pblRecordId: pbl.id,
           originalBidders: bidders,

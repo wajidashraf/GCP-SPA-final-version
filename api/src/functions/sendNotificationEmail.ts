@@ -26,6 +26,9 @@ import { getRequestForNotification } from '../dataverse/requests.js';
 import { sendTemplatedEmail } from '../email/notifications.js';
 import { getDefaultTemplatesForEvent } from '../email/defaultTemplates.js';
 import { getEmailConfig } from '../config.js';
+import { isSlaEnabledForPortal } from '../sla/portalScope.js';
+import { createLifecycleNotificationIo, dispatchCommittedLifecycleEvent, SlaLifecycleAuthorizationError } from '../sla/lifecycleNotifications.js';
+import { resolveCurrentSlaContacts } from '../sla/workflowIo.js';
 
 // Recipient-role key → web-role name. MUST stay in sync with the frontend registry
 // src/data/emailTemplateEvents.ts (recipientRoleWebRole). `requester` is resolved from
@@ -45,7 +48,14 @@ const json = (status: number, body: unknown): HttpResponseInit => ({
   headers: { 'Content-Type': 'application/json' },
 });
 
-const handler = async (
+export interface NotificationEventDependencies {
+  authenticate?: typeof validateToken;
+  runForPortal?: typeof runForPortal;
+  isSlaEnabled?: typeof isSlaEnabledForPortal;
+  lifecycleIo?: typeof createLifecycleNotificationIo;
+}
+
+export const createSendNotificationHandler = (dependencies: NotificationEventDependencies = {}) => async (
   request: HttpRequest,
   context: InvocationContext
 ): Promise<HttpResponseInit> => {
@@ -54,10 +64,10 @@ const handler = async (
   //    backing the issuing portal.
   let caller: CallerIdentity;
   try {
-    caller = await validateToken(request.headers.get('authorization'));
+    caller = await (dependencies.authenticate ?? validateToken)(request.headers.get('authorization'));
   } catch (err) {
     if (err instanceof AuthError) return json(err.status, { ok: false, error: err.message });
-    context.error('Unexpected auth error', err);
+    context.error('Unexpected notification authentication failure.');
     return json(401, { ok: false, error: 'Authentication failed' });
   }
 
@@ -72,9 +82,24 @@ const handler = async (
   // Capture in a const so the narrowing survives into the closure below.
   const recordId = body.recordId;
   const eventKey = body.eventKey ?? 'request_submitted';
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(recordId)) return json(400, { ok: false, error: 'Invalid recordId.' });
 
   try {
-    return await runForPortal(caller.portalBaseUrl, async () => {
+    return await (dependencies.runForPortal ?? runForPortal)(caller.portalBaseUrl, async () => {
+    if ((dependencies.isSlaEnabled ?? isSlaEnabledForPortal)(caller.portalBaseUrl)) {
+      const io = (dependencies.lifecycleIo ?? createLifecycleNotificationIo)(caller.portalBaseUrl, resolveCurrentSlaContacts);
+      const current = await io.read(recordId);
+      if (current) {
+        try {
+          const result = await dispatchCommittedLifecycleEvent(recordId, eventKey, caller.contactId, io);
+          return json(202, { ok: true, sent: result.accepted, unknown: result.unknown, failed: result.failed });
+        } catch (error) {
+          // An enrolled request may only dispatch a server-committed event by this caller.
+          if (error instanceof SlaLifecycleAuthorizationError) return json(403, { ok: false, error: 'No authorized committed notification event is available.' });
+          throw error;
+        }
+      }
+    }
     const cfg = getEmailConfig();
 
     // 3. Load admin templates for this event, then fill any missing roles with defaults.
@@ -85,7 +110,7 @@ const handler = async (
       .map((d) => ({ id: '', eventKey: d.eventKey, recipientRole: d.recipientRole, subject: d.subject, blocks: d.blocks, active: true }));
     const templates = [...adminTemplates, ...fallbacks];
     if (templates.length === 0) {
-      context.log(`No templates for event '${eventKey}' — nothing to send.`);
+      context.log('No notification templates available.');
       return json(202, { ok: true, sent: 0, message: 'No templates for this event.' });
     }
     if (fallbacks.length > 0) {
@@ -110,7 +135,7 @@ const handler = async (
       } else if (webRole) {
         recipients = (await getContactsInWebRole(webRole)).map((c) => c.email);
       } else {
-        context.warn(`Unknown recipient role '${tmpl.recipientRole}' — skipping.`);
+        context.warn('Unknown notification audience skipped.');
         continue;
       }
       recipients = [...new Set(recipients.map((e) => e.toLowerCase().trim()))].filter(Boolean);
@@ -126,18 +151,14 @@ const handler = async (
       });
       sent += 1;
       context.log(
-        `Sent '${eventKey}' → '${tmpl.recipientRole}' to ${recipients.length} recipient(s).`
+        `Notification accepted for ${recipients.length} recipient(s).`
       );
     }
 
     return json(202, { ok: true, sent });
     });
   } catch (err) {
-    if (err instanceof DataverseError) {
-      context.error(`Dataverse error (${err.status} ${err.code ?? ''}): ${err.message}`);
-    } else {
-      context.error('Notification send failed', err);
-    }
+    context.error(err instanceof DataverseError ? `Notification Dataverse failure (${err.status}).` : 'Notification dispatch failed.');
     // Non-blocking: the record already exists. Report failure; SPA degrades gracefully.
     return json(500, {
       ok: false,
@@ -145,6 +166,8 @@ const handler = async (
     });
   }
 };
+
+const handler = createSendNotificationHandler();
 
 app.http('sendNotificationEvent', {
   methods: ['POST'],

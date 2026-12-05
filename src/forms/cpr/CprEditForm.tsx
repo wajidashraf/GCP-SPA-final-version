@@ -1,3 +1,4 @@
+import { hasPendingSubmissionFinalization } from '../../shared/workflowApi';
 import { useMemo } from 'react';
 import { InlineMessage } from '../../components/ui';
 import { matterChoices } from '../../data/matterChoices';
@@ -61,7 +62,7 @@ const CprEditForm = ({
     documents: DocumentLink[]
   ): Promise<SubmitResult> => {
     if (editPurpose === 'repair') {
-      await assertStillMissing(request);
+      if (!hasPendingSubmissionFinalization(request.id)) await assertStillMissing(request);
       await submitCprRequest(state, {
         existingRequestId: request.id,
         documents,

@@ -9,6 +9,7 @@
 // in SharePoint by the upload Function; their links are persisted on the parent
 // request's gcp_documentsurl column, tagged with the field they belong to.
 
+import { createSubmissionRunner, type SubmissionProgress } from '../../shared/workflowApi';
 import {
   createRequest,
   updateRequest,
@@ -53,9 +54,10 @@ type SubmitJvpOptions = {
   existingRequestId?: string | null;
 };
 
-const submitJvpRequest = async (
+const submitJvpRequest = createSubmissionRunner(async (
   data: JvpFormState,
-  options: SubmitJvpOptions = {}
+  options: SubmitJvpOptions = {},
+  progress: SubmissionProgress,
 ): Promise<SubmitResult> => {
   const companyAccountId = data.companyId || null;
   const projectId = data.projectId || null;
@@ -84,6 +86,7 @@ const submitJvpRequest = async (
           projectId,
         },
       });
+  progress.parentSaved(created.id);
 
   // Step 2 — gcp_jvmrequest bound to the parent. Repeatable / dynamic-table
   // inputs are already JSON strings in form state, so they persist as-is.
@@ -138,7 +141,7 @@ const submitJvpRequest = async (
     requestId: created.id,
     jvpRequestId: jvpCreated.id,
   };
-};
+});
 
 // ── Edit mode ────────────────────────────────────────────────────────────────
 // Reverse of the create mapping above: hydrate the form state from a loaded

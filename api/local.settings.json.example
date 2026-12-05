@@ -7,10 +7,16 @@
 
     "_comment_portalauth": "── Incoming portal-token validation (FE → Function) ──",
     "_comment_portalauth2": "The SPA sends a Power Pages portal token from /_services/auth/token. PORTAL_BASE_URLS is a comma-separated allow-list of portal origins whose tokens are accepted (one Function serves dev + prod). PORTAL_CLIENT_ID is the client id registered via the ImplicitGrantFlow/RegisteredClientId site setting; it must equal the token's aud/appid.",
-    "PORTAL_BASE_URLS": "https://gcp-nexus.powerappsportals.com,https://gcp-nexus-prod.powerappsportals.com",
+    "PORTAL_BASE_URLS": "https://<developer-portal-host>",
     "PORTAL_CLIENT_ID": "<registered-implicit-grant-client-id>",
     "_comment_portalauth3": "PORTAL_PUBLIC_KEYS: optional, comma-separated, INDEX-ALIGNED with PORTAL_BASE_URLS. Each value is that portal's implicit-grant signing certificate (the public half) as a bare base64 X.509/SPKI body or full PEM. REQUIRED for portals that require sign-in on every path: the Function's anonymous server-side fetch of /_services/auth/publickey is redirected to the IdP, so the key cannot be fetched and must be supplied here. Leave a slot empty to fall back to fetching that portal's publickey endpoint. Dev cert = thumbprint 99350A6E6D38C03D8A4131EC75FB2B419E7E2413 (CN=gcp-nexus-implicit-grant). Get base64: [Convert]::ToBase64String((Get-ChildItem Cert:\\CurrentUser\\My | ? Thumbprint -eq <tp>).RawData)",
-    "PORTAL_PUBLIC_KEYS": "<dev-cert-base64>,<prod-cert-base64-or-empty>",
+    "PORTAL_PUBLIC_KEYS": "<developer-portal-public-cert-base64>",
+    "_comment_sla": "SLA stays off by default. After separately authorized GCP-Developer rollout, use only https://<developer-portal-host> in SLA_ENABLED_PORTALS. Production schema/configuration and activation require separate explicit confirmation; this shared Function App serves both environments.",
+    "SLA_ENABLED_PORTALS": "",
+    "REQUEST_TICKET_STATUS_ENABLED_PORTALS": "",
+    "_comment_portal_users": "Admin Contact/native Invitation onboarding is off by default. Enable only an explicitly approved dev portal. /register/ is verified against the existing dev native invitation workflow; identity and private-site access are separate.",
+    "PORTAL_USER_ONBOARDING_ENABLED_PORTALS": "",
+    "PORTAL_USER_INVITATION_PATH": "/register/",
 
     "_comment_auth": "── Outgoing Graph auth (Function → SharePoint), app-only ──",
     "TENANT_ID": "<your-entra-tenant-guid>",
@@ -34,8 +40,8 @@
     "_comment_roles2": "The app (GRAPH_CLIENT_ID, or DATAVERSE_CLIENT_ID below) MUST be added as an Application User in the environment with a security role that can read/write contact + the web-role table + their N:N relationship.",
     "DATAVERSE_URL": "https://<org>.crm.dynamics.com",
     "_comment_booking_routing": "Booking mutations require explicit per-portal environment AND site mappings when PORTAL_BASE_URLS contains multiple portals. Lists are index-aligned; a single portal may instead use DATAVERSE_URL and POWERPAGE_SITE_ID.",
-    "DATAVERSE_URLS": "https://<dev-org>.crm.dynamics.com,https://<prod-org>.crm.dynamics.com",
-    "POWERPAGE_SITE_IDS": "<dev-powerpagesite-guid>,<prod-powerpagesite-guid>",
+    "DATAVERSE_URLS": "https://<developer-org>.crm.dynamics.com",
+    "POWERPAGE_SITE_IDS": "<developer-powerpagesite-guid>",
     "DATAVERSE_API_VERSION": "v9.2",
     "DATAVERSE_CLIENT_ID": "",
     "DATAVERSE_CLIENT_SECRET": "",
@@ -49,13 +55,13 @@
 
     "_comment_email": "── Email notifications (Function → Graph sendMail, app-only) ──",
     "_comment_email2": "NOTIFICATION_SENDER is the shared mailbox emails are sent ON BEHALF OF (from/replyTo + the /users/{mailbox}/sendMail target). The daemon app (GRAPH_CLIENT_ID) needs Mail.Send Application permission AND, if an Exchange Application Access Policy is in place, this mailbox must be in the policy's scoped mail-enabled security group. One Function App serves dev + prod, so this single value covers both portals.",
-    "NOTIFICATION_SENDER": "noreply@O3CS.my",
-    "SPA_BASE_URL": "https://gcp-nexus-prod.powerappsportals.com",
+    "NOTIFICATION_SENDER": "<approved-test-sender-mailbox>",
+    "SPA_BASE_URL": "https://<developer-portal-host>",
     "NOTIFY_WEBROLE_NAME": "Verifier",
     "EMAIL_TEMPLATE_ENTITY_SET": "gcp_emailtemplates"
   },
   "Host": {
-    "CORS": "https://gcp-nexus.powerappsportals.com,http://localhost:5173",
+    "CORS": "https://<developer-portal-host>,http://localhost:5173",
     "CORSCredentials": false
   }
 }

@@ -33,14 +33,11 @@ import type {
   RequestStatusValue,
 } from '../../data/requestChoices';
 import type { MatterChoice } from '../../data/matterChoices';
-import {
-  getResubmissionFields,
-  getRsVerificationFields,
-  isReviewerCommentCycleOpen,
-} from '../requestEditPolicy';
-import { buildAcceptReviewPayload } from '../acceptReviewPayload';
+import { isReviewerCommentCycleOpen } from '../requestEditPolicy';
 import type { AcceptReviewInput } from '../acceptReviewPayload';
 import { buildReviewerCommentPayload } from '../reviewerCommentPayload';
+import { executeWorkflowAction, loadWorkflowRequest, overlayWorkflowRequest } from '../workflowApi';
+import { loadRequestStatuses } from '../engagementBookingApi';
 
 type MatterValue = MatterChoice['value'];
 
@@ -48,18 +45,6 @@ const ENTITY_SET = 'gcp_requests';
 const BASE_URL = `/_api/${ENTITY_SET}`;
 const STATUS_RS: RequestStatusValue = 16;
 const OUTCOME_RS: OutcomeValue = 4;
-
-const currentMalaysiaDate = (): string => {
-  const parts = new Intl.DateTimeFormat('en-GB', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    timeZone: 'Asia/Kuala_Lumpur',
-  }).formatToParts(new Date());
-  const value = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((part) => part.type === type)?.value ?? '';
-  return `${value('year')}-${value('month')}-${value('day')}`;
-};
 
 const GUID_REGEX = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
 
@@ -153,11 +138,14 @@ const getRequestById = async (
   };
   const url = `${BASE_URL}(${id})${buildODataQuery(query)}`;
   try {
-    const entity = await powerPagesFetch<GcpRequestEntity>(url, {
-      method: 'GET',
-      headers: options.withFormattedValues ? includeFormattedValues() : undefined,
-    });
-    return entity ? mapGcpRequest(entity) : null;
+    const [entity, workflow] = await Promise.all([
+      powerPagesFetch<GcpRequestEntity>(url, {
+        method: 'GET',
+        headers: options.withFormattedValues ? includeFormattedValues() : undefined,
+      }),
+      loadWorkflowRequest(id),
+    ]);
+    return entity ? mapGcpRequest(overlayWorkflowRequest(entity, workflow)) : null;
   } catch (err) {
     const status = (err as { status?: number })?.status;
     if (status === 404) return null;
@@ -255,10 +243,7 @@ const isRequestResubmittedForReview = (
 
 /** Stamp a fully saved RS edit as ready for reviewer attention. */
 const markRequestResubmitted = async (id: string): Promise<void> => {
-  await updateRequest(
-    id,
-    getResubmissionFields(new Date().toISOString()),
-  );
+  await executeWorkflowAction(id, 'resubmit', {});
 };
 
 // ── Verify (status decision + verifier audit fields) ────────────────────────
@@ -271,25 +256,12 @@ type VerifyRequestInput = {
   verifiedByContactId?: string | null;
 };
 
-/** Patch the request with the verifier's status decision, comment and audit stamp. */
+/** Commit the verifier decision; identity, audit time and transitions are server-derived. */
 const verifyRequest = async (
   id: string,
   input: VerifyRequestInput
 ): Promise<void> => {
-  const body: Record<string, unknown> = {
-    gcp_requeststatus: input.status,
-    gcp_verifier_comment: input.comment.trim(),
-    gcp_verifydate: new Date().toISOString(),
-    ...getRsVerificationFields(input.status),
-  };
-  if (isGuid(input.verifiedByContactId)) {
-    body['gcp_Verified_by@odata.bind'] = odataBind('contacts', input.verifiedByContactId);
-  }
-  await powerPagesFetch<void>(`${BASE_URL}(${id})`, {
-    method: 'PATCH',
-    json: body,
-    headers: { 'If-Match': '*' },
-  });
+  await executeWorkflowAction(id, 'verify', { status: input.status, comment: input.comment.trim() });
 };
 
 // ── Review (reviewer decision: decision code + status + outcome + comments) ──
@@ -352,10 +324,7 @@ type ReviewSubmissionSnapshot = ReviewFields & {
  */
 const getReviewFields = async (id: string): Promise<ReviewFields> => {
   try {
-    const entity = await powerPagesFetch<GcpRequestEntity>(
-      `${BASE_URL}(${id})?$select=gcp_decisioncode,gcp_reviewercomments,gcp_infoandcriteriaforreview`,
-      { method: 'GET' },
-    );
+    const entity = await loadWorkflowRequest(id);
     return {
       decisionCode: (entity?.gcp_decisioncode ?? null) as DecisionCodeValue | null,
       reviewerComments: entity?.gcp_reviewercomments ?? null,
@@ -370,10 +339,7 @@ const getReviewFields = async (id: string): Promise<ReviewFields> => {
 const getReviewSubmissionSnapshot = async (
   id: string,
 ): Promise<ReviewSubmissionSnapshot> => {
-  const entity = await powerPagesFetch<GcpRequestEntity>(
-    `${BASE_URL}(${id})?$select=gcp_decisioncode,gcp_reviewercomments,gcp_infoandcriteriaforreview,gcp_requeststatus,gcp_outcome,gcp_lastupdateddate`,
-    { method: 'GET' },
-  );
+  const entity = await loadWorkflowRequest(id);
   const etag = entity?.['@odata.etag'];
   if (!entity || !etag) {
     throw new Error('Could not confirm the latest review version.');
@@ -401,30 +367,15 @@ type ReviewRequestInput = {
   ifMatch: string;
 };
 
-/** Patch the request with the reviewer's decision, status/outcome and audit stamp. */
+/** Commit the review decision; the server derives the resulting status and outcome. */
 const reviewRequest = async (
   id: string,
   input: ReviewRequestInput,
 ): Promise<void> => {
-  const body: Record<string, unknown> = {
-    gcp_decisioncode: input.decisionCode,
-    gcp_requeststatus: input.status,
-    gcp_outcome: input.outcome,
-    gcp_reviewdate: new Date().toISOString(),
-    // A review consumes the current resubmission marker. If the reviewer
-    // selects Code 2 again, the next edit submission stamps a fresh marker.
-    gcp_lastupdateddate: null,
-  };
-  if (input.infoAndCriteria !== undefined) {
-    body.gcp_infoandcriteriaforreview = input.infoAndCriteria;
-  }
-  if (isGuid(input.reviewedByContactId)) {
-    body['gcp_Reviewedby@odata.bind'] = odataBind('contacts', input.reviewedByContactId);
-  }
-  await powerPagesFetch<void>(`${BASE_URL}(${id})`, {
-    method: 'PATCH',
-    json: body,
-    headers: { 'If-Match': input.ifMatch },
+  await executeWorkflowAction(id, 'review', {
+    decisionCode: input.decisionCode,
+    ...(input.infoAndCriteria === undefined ? {} : { infoAndCriteria: input.infoAndCriteria }),
+    ifMatch: input.ifMatch,
   });
 };
 
@@ -440,10 +391,7 @@ const saveReviewerComments = async (
   id: string,
   input: SaveReviewerCommentsInput,
 ): Promise<void> => {
-  const current = await powerPagesFetch<GcpRequestEntity>(
-    `${BASE_URL}(${id})?$select=gcp_requeststatus,gcp_outcome,gcp_lastupdateddate`,
-    { method: 'GET' },
-  );
+  const current = await loadWorkflowRequest(id);
   if (
     !current ||
     !isReviewerCommentCycleOpen({
@@ -459,29 +407,16 @@ const saveReviewerComments = async (
     throw new Error('Could not confirm the latest reviewer comment version.');
   }
 
-  const body: Record<string, unknown> = buildReviewerCommentPayload(
-    input.reviewerComments,
-  );
-  if (isGuid(input.reviewedByContactId)) {
-    body['gcp_Reviewedby@odata.bind'] = odataBind(
-      'contacts',
-      input.reviewedByContactId,
-    );
-  }
-  await powerPagesFetch<void>(`${BASE_URL}(${id})`, {
-    method: 'PATCH',
-    json: body,
-    headers: { 'If-Match': etag },
+  const body = buildReviewerCommentPayload(input.reviewerComments);
+  await executeWorkflowAction(id, 'save_review_comments', {
+    reviewerComments: String(body.gcp_reviewercomments), ifMatch: etag,
   });
 };
 
 /** Read just the existing verifier comment (to prefill the form). Resilient: null on any failure. */
 const getVerifierComment = async (id: string): Promise<string | null> => {
   try {
-    const entity = await powerPagesFetch<GcpRequestEntity>(
-      `${BASE_URL}(${id})?$select=gcp_verifier_comment`,
-      { method: 'GET' }
-    );
+    const entity = await loadWorkflowRequest(id);
     return entity?.gcp_verifier_comment ?? null;
   } catch {
     return null;
@@ -505,10 +440,7 @@ type VerifierInfo = {
 
 /** Read the verifier and reviewer audit fields for General Review. */
 const getVerifierInfo = async (id: string): Promise<VerifierInfo> => {
-  const entity = await powerPagesFetch<GcpRequestEntity>(
-    `${BASE_URL}(${id})?$select=gcp_verifier_comment,gcp_verifydate,_gcp_verified_by_value,gcp_reviewercomments,gcp_decisioncode,_gcp_reviewedby_value`,
-    { method: 'GET', headers: includeFormattedValues() },
-  );
+  const entity = await loadWorkflowRequest(id);
   return {
     comment: entity?.gcp_verifier_comment ?? null,
     verifiedByName:
@@ -534,11 +466,8 @@ const pollRequestStatus = async (
 ): Promise<boolean> => {
   for (let i = 0; i < retries; i++) {
     try {
-      const entity = await powerPagesFetch<GcpRequestEntity>(
-        `${BASE_URL}(${id})?$select=gcp_requeststatus`,
-        { method: 'GET' }
-      );
-      if (entity && Number(entity.gcp_requeststatus) === Number(expected)) return true;
+      const rows = await loadRequestStatuses([id]);
+      if (rows.some(row => row.id.toLowerCase() === id.toLowerCase() && row.status === expected)) return true;
     } catch {
       // Ignore transient read errors and keep polling.
     }
@@ -554,42 +483,21 @@ const acceptReview = async (
   id: string,
   input: AcceptReviewInput,
 ): Promise<void> => {
-  const body = buildAcceptReviewPayload(input, currentMalaysiaDate());
-  await powerPagesFetch<void>(`${BASE_URL}(${id})`, {
-    method: 'PATCH',
-    json: body,
-    headers: { 'If-Match': '*' },
-  });
+  await executeWorkflowAction(id, 'acceptance', { code: input.code });
 };
 
 // ── Submit Acknowledgement Letter (status 8 → 10, GCP channel) ──────────────
 
 /** Save the acknowledgement letter text and advance the request to ACK (10). */
 const submitAckLetter = async (id: string, text: string): Promise<void> => {
-  await powerPagesFetch<void>(`${BASE_URL}(${id})`, {
-    method: 'PATCH',
-    json: {
-      gcp_acklettertextcontent: text,
-      gcp_acknowledgementdate: new Date().toISOString().split('T')[0],
-      gcp_requeststatus: 10,
-    },
-    headers: { 'If-Match': '*' },
-  });
+  await executeWorkflowAction(id, 'acknowledgement', { text });
 };
 
 // ── Submit Endorsement Letter (status 11 or legacy 8 → 12, GCPC channel) ───
 
 /** Save the endorsement letter text and advance the request to Endorsed (12). */
 const submitEndorsementLetter = async (id: string, text: string): Promise<void> => {
-  await powerPagesFetch<void>(`${BASE_URL}(${id})`, {
-    method: 'PATCH',
-    json: {
-      gcp_endorselettertextcontent: text,
-      gcp_endorsementdate: new Date().toISOString().split('T')[0],
-      gcp_requeststatus: 12,
-    },
-    headers: { 'If-Match': '*' },
-  });
+  await executeWorkflowAction(id, 'endorsement', { text });
 };
 
 export {

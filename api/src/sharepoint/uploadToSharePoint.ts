@@ -8,6 +8,8 @@
 
 import { getGraphClient } from './graphClient.js';
 import { getConfig } from '../config.js';
+import { ResponseType } from '@microsoft/microsoft-graph-client';
+import { readConfiguredSignatureImage, resolveConfiguredSignatureHostname, type SignatureImageContent } from './signatureImage.js';
 
 const SIMPLE_UPLOAD_MAX = 4 * 1024 * 1024; // 4 MiB
 // Chunk size MUST be a multiple of 320 KiB (327680 bytes) for upload sessions.
@@ -40,6 +42,19 @@ const buildItemPath = (folderSegments: string[], fileName: string): string => {
 // ── Resolve site + drive once, then cache ───────────────────────────────────
 let cachedSiteId: string | null = null;
 let cachedDriveId: string | null = null;
+let cachedDriveInfo: Promise<{ id: string; webUrl: string }> | null = null;
+
+const resolveDriveInfo = (): Promise<{ id: string; webUrl: string }> => {
+  cachedDriveInfo ??= (async () => {
+    const id = await resolveDriveId();
+    const info = await getGraphClient().api(`/drives/${encodeURIComponent(id)}?$select=id,webUrl`).get();
+    if (info?.id !== id || typeof info.webUrl !== 'string') throw new Error('The configured SharePoint drive could not be verified.');
+    return { id, webUrl: info.webUrl };
+  })().catch(error => { cachedDriveInfo = null; throw error; });
+  return cachedDriveInfo;
+};
+
+export const getConfiguredSignatureHostname = (): Promise<string> => resolveConfiguredSignatureHostname(getConfig(), resolveDriveInfo);
 
 const resolveSiteId = async (): Promise<string> => {
   if (cachedSiteId) return cachedSiteId;
@@ -196,3 +211,19 @@ export const uploadToSharePoint = async (
     ? simpleUpload(driveId, itemPath, content)
     : chunkedUpload(driveId, itemPath, content);
 };
+
+/** Reuse the uploader's configured drive and server credentials for image reads. */
+export async function readSignatureImageFromSharePoint(url: string, sourceRequestId: string): Promise<SignatureImageContent> {
+  const client = getGraphClient();
+  const driveId = await resolveDriveId();
+  const base = `/drives/${encodeURIComponent(driveId)}`;
+  return readConfiguredSignatureImage(url, sourceRequestId, {
+    rootFolder: getConfig().sharepointRootFolder ? sanitizeSegment(getConfig().sharepointRootFolder) : '',
+    drive: resolveDriveInfo,
+    item: path => client.api(`${base}/root:/${path}?$select=id,size,file,eTag`).get(),
+    content: (itemId, etag) => {
+      const request = client.api(`${base}/items/${encodeURIComponent(itemId)}/content`).responseType(ResponseType.ARRAYBUFFER);
+      return (etag ? request.header('If-Match', etag) : request).get();
+    },
+  });
+}

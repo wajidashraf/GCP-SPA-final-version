@@ -5,6 +5,8 @@
 
 import { dvGet } from './dataverseClient.js';
 import { resolveEmailRequestNumber } from '../email/requestReference.js';
+import { isSlaEnabledForPortal } from '../sla/portalScope.js';
+import type { SlaNotification, SlaTrackingDocument } from '../sla/types.js';
 
 // Annotation name as it appears in the `odata.include-annotations` Prefer value
 // — NO leading `@`. The `@` only prefixes the annotation when it suffixes a
@@ -20,6 +22,13 @@ export interface RequestNotificationData {
   data: Record<string, string>;
   /** Requester email (gcp_requestoremail), for the 'requester' recipient role. */
   requesterEmail: string;
+  document?: SlaTrackingDocument;
+}
+
+export interface RequestNotificationOptions {
+  includeSlaTracking?: boolean;
+  document?: SlaTrackingDocument;
+  notification?: SlaNotification;
 }
 
 const SELECT = [
@@ -60,13 +69,15 @@ const fmtDate = (iso: string | null | undefined): string => {
  */
 export const getRequestForNotification = async (
   recordId: string,
-  spaBaseUrl: string
+  spaBaseUrl: string,
+  options: RequestNotificationOptions = {}
 ): Promise<RequestNotificationData> => {
   if (!GUID_RE.test(recordId)) {
     throw new Error('Invalid recordId: expected a GUID');
   }
+  const includeSla = options.includeSlaTracking === true && isSlaEnabledForPortal(spaBaseUrl);
   const r = await dvGet<Record<string, unknown>>(
-    `gcp_requests(${recordId})?$select=${SELECT}`,
+    `gcp_requests(${recordId})?$select=${SELECT}${includeSla ? ',gcp_slatrackingjson' : ''}`,
     { Prefer: `odata.include-annotations="${FV_ANNOTATION}"` }
   );
 
@@ -97,5 +108,16 @@ export const getRequestForNotification = async (
     reviewDate: fmtDate(s('gcp_reviewdate')),
   };
 
-  return { data, requesterEmail };
+  let document = options.document;
+  if (includeSla && typeof r.gcp_slatrackingjson === 'string' && r.gcp_slatrackingjson) {
+    const parsed = JSON.parse(r.gcp_slatrackingjson) as SlaTrackingDocument;
+    if (parsed.schemaVersion !== 1 || parsed.requestId !== recordId || !Array.isArray(parsed.steps) || !Array.isArray(parsed.notifications)) throw new Error('Invalid SLA notification document.');
+    document = parsed;
+  }
+  const notice = options.notification;
+  if (document && notice && document.requestId === recordId && document.notifications.some(item => item.id === notice.id)) {
+    // Wording/deadline is frozen in the committed intent; a newer policy is irrelevant here.
+    Object.assign(data, notice.payload ?? {});
+  }
+  return { data, requesterEmail, ...(document ? { document } : {}) };
 };

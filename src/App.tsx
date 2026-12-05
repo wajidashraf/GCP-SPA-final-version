@@ -21,6 +21,7 @@ import SlotManagement from './pages/SlotManagement';
 import EngagementManagement from './pages/EngagementManagement';
 import SignatoryManagement from './pages/SignatoryManagement';
 import EmailTemplateManagement from './pages/EmailTemplateManagement';
+import SlaManagement from './pages/SlaManagement';
 import Profile from './pages/Profile';
 import Dashboard from './pages/Dashboard';
 import { ENDORSEMENT_ROUTE_ROLES } from './shared/endorsementSubmission';
@@ -142,6 +143,14 @@ export default function App() {
           element={
             <RequireRole roles={['Administrators']} fallback={<Navigate to="/requests" replace />}>
               <EmailTemplateManagement />
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/admin/sla-management"
+          element={
+            <RequireRole roles={['Administrators']} fallback={<Navigate to="/requests" replace />}>
+              <SlaManagement />
             </RequireRole>
           }
         />
