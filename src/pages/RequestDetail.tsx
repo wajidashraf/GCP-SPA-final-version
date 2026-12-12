@@ -41,6 +41,7 @@ import {
   pccaSections,
   rpccaSections,
   rtpSections,
+  stspPicTeamSection,
   stspSections,
 } from "../components/detail";
 import type { FieldDef, RenderedField, SectionDef } from "../components/detail";
@@ -433,7 +434,16 @@ export default function RequestDetail() {
     ];
   }, [meta]);
 
-  // Section 2 fields — parent + child detail, de-duplicated against Section 1.
+  const picTeamFields = useMemo(() => {
+    if (child?.type !== "stsp") return [];
+    return combineDetailRecordFields(
+      [],
+      child.records.map((record) => buildFields(stspPicTeamSection.fields, record)),
+      BASIC_INFO_LABELS,
+    );
+  }, [child]);
+
+  // Parent and child detail, de-duplicated against Basic Information.
   const detailFields = useMemo(
     () => (request ? buildDetailFields(request, child) : []),
     [request, child],
@@ -824,6 +834,14 @@ export default function RequestDetail() {
               icon={Info}
               fields={buildFields(basicInfoFields, request)}
             />
+
+            {picTeamFields.length > 0 && (
+              <DetailSection
+                title={stspPicTeamSection.title}
+                icon={stspPicTeamSection.icon}
+                fields={picTeamFields}
+              />
+            )}
 
             {/* ── Section 2: Detail Information ──────────────────────── */}
             <DetailSection

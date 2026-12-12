@@ -47,6 +47,7 @@ test('parses request-list state and falls back to safe defaults', () => {
       project: 'alpha',
       company: 'o3',
       status: '1',
+      ticketStatus: '',
       matterType: '2',
       submittedFrom: '2026-08-20',
       submittedTo: '2026-08-24',
@@ -67,6 +68,7 @@ test('parses request-list state and falls back to safe defaults', () => {
       project: '',
       company: '',
       status: '',
+      ticketStatus: '',
       matterType: '',
       submittedFrom: '',
       submittedTo: '',
@@ -83,6 +85,7 @@ test('serializes only active request-list state and preserves submitted feedback
         project: 'alpha',
         company: '',
         status: '1',
+        ticketStatus: '',
         matterType: '',
         submittedFrom: '2026-08-20',
         submittedTo: '2026-08-24',
@@ -99,6 +102,7 @@ test('searches matter label and code case-insensitively', () => {
     project: '',
     company: '',
     status: '',
+    ticketStatus: '',
     matterType: '',
     submittedFrom: '',
     submittedTo: '',
@@ -131,6 +135,7 @@ test('combines typed and dropdown filters with AND semantics', () => {
         project: 'alpha',
         company: 'o3',
         status: '1',
+        ticketStatus: '',
         matterType: '1',
         submittedFrom: '',
         submittedTo: '',
@@ -148,6 +153,7 @@ test('combines typed and dropdown filters with AND semantics', () => {
         project: 'beta',
         company: 'o3',
         status: '1',
+        ticketStatus: '',
         matterType: '1',
         submittedFrom: '',
         submittedTo: '',
@@ -158,12 +164,40 @@ test('combines typed and dropdown filters with AND semantics', () => {
   );
 });
 
+test('round-trips ticket Status separately from Stage and ignores unknown Status values', () => {
+  const filters = parseRequestListState(new URLSearchParams('status=10&ticketStatus=100000001&page=2'));
+  assert.equal(filters.status, '10');
+  assert.equal(filters.ticketStatus, '100000001');
+  assert.equal(serializeRequestListState(filters).toString(), 'status=10&ticketStatus=100000001&page=2');
+  assert.equal(parseRequestListState(new URLSearchParams('ticketStatus=unknown')).ticketStatus, '');
+});
+
+test('filters by the displayed ticket Status and combines it with Stage', () => {
+  const items = [
+    { ...requests[0], id: 'acknowledged', status: 10 },
+    { ...requests[0], id: 'endorsed', status: 12 },
+    { ...requests[0], id: 'pending-endorsement', status: 11 },
+    { ...requests[0], id: 'unset', status: null },
+  ];
+  const matching = (query: string) => filterRequestList(
+    items,
+    parseRequestListState(new URLSearchParams(query)),
+    matterMetaByValue,
+  ).map((request) => request.id);
+
+  assert.deepEqual(matching('ticketStatus=100000001'), ['acknowledged', 'endorsed']);
+  assert.deepEqual(matching('ticketStatus=100000000'), ['pending-endorsement']);
+  assert.deepEqual(matching('status=12&ticketStatus=100000001'), ['endorsed']);
+  assert.deepEqual(matching('status=12&ticketStatus=100000000'), []);
+});
+
 test('filters submission dates with inclusive Malaysia calendar-day boundaries', () => {
   const filters = {
     matterTitle: '',
     project: '',
     company: '',
     status: '',
+    ticketStatus: '',
     matterType: '',
     submittedFrom: '2026-08-24',
     submittedTo: '2026-08-24',
@@ -183,6 +217,7 @@ test('supports either submission-date boundary independently', () => {
     project: '',
     company: '',
     status: '',
+    ticketStatus: '',
     matterType: '',
   };
 
@@ -210,6 +245,7 @@ test('reports reversed ranges and does not apply an invalid date constraint', ()
     project: '',
     company: '',
     status: '',
+    ticketStatus: '',
     matterType: '',
     submittedFrom: '2026-08-26',
     submittedTo: '2026-08-24',
@@ -238,6 +274,7 @@ test('excludes missing and invalid submission dates when a range is active', () 
     project: '',
     company: '',
     status: '',
+    ticketStatus: '',
     matterType: '',
     submittedFrom: '2026-08-24',
     submittedTo: '',

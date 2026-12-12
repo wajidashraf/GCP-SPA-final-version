@@ -139,6 +139,20 @@ const jvpSections: SectionDef<GcpJvpRequest>[] = [
 ];
 
 // ── ST/SP — Submission of Tender / Proposal ─────────────────────────────────
+const stspPicTeamSection: SectionDef<GcpStspRequest> = {
+  title: 'PIC Team',
+  icon: Users,
+  fields: [
+    { label: 'Team Leader', get: (r) => r.teamLeader },
+    { label: 'Financial Matters', get: (r) => r.financialMatters },
+    { label: 'Technical Matters', get: (r) => r.technicalMatters },
+    { label: 'Contract Matters', get: (r) => r.contractMatters },
+    { label: 'Procurement Matters', get: (r) => r.procurementMatters },
+    { label: 'Costing & Estimation Matters', get: (r) => r.costingAndEstimationMatters },
+    { label: 'Implementation Stage', get: (r) => r.implementationStage },
+  ],
+};
+
 const stspSections: SectionDef<GcpStspRequest>[] = [
   {
     title: 'Project Details',
@@ -150,19 +164,6 @@ const stspSections: SectionDef<GcpStspRequest>[] = [
         get: (r) => r.tenderProposalSubmissionDate,
       },
       { label: 'Tender Validity Period (Days)', get: (r) => r.tenderValidityPeriod },
-    ],
-  },
-  {
-    title: 'Persons In Charge (PIC)',
-    icon: Users,
-    fields: [
-      { label: 'Team Leader', get: (r) => r.teamLeader },
-      { label: 'Financial Matters', get: (r) => r.financialMatters },
-      { label: 'Technical Matters', get: (r) => r.technicalMatters },
-      { label: 'Contract Matters', get: (r) => r.contractMatters },
-      { label: 'Procurement Matters', get: (r) => r.procurementMatters },
-      { label: 'Costing & Estimation Matters', get: (r) => r.costingAndEstimationMatters },
-      { label: 'Implementation Stage', get: (r) => r.implementationStage },
     ],
   },
   {
@@ -467,6 +468,7 @@ export {
   rtpSections,
   pblSections,
   jvpSections,
+  stspPicTeamSection,
   stspSections,
   caaSections,
   pccaSections,

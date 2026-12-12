@@ -1,14 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowUpRight,
-  BrushCleaning,
   CalendarCheck,
-  CalendarRange,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
-  FilterX,
+  FunnelX,
   Loader2,
   Pencil,
   Plus,
@@ -17,9 +15,11 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import Button from 'react-bootstrap/Button';
 import { InlineMessage } from '../components/ui';
 import DeleteRequestModal from '../components/requests/DeleteRequestModal';
 import type { DeleteRequestTarget } from '../components/requests/DeleteRequestModal';
+import RequestFiltersDrawer from '../components/requests/RequestFiltersDrawer';
 import RequireRole from '../components/RequireRole';
 import { useAuth } from '../context/AuthContext';
 import { useRequests } from '../shared/hooks/useRequests';
@@ -31,11 +31,9 @@ import {
   requestStatusChoices,
 } from '../data/requestChoices';
 import { matterChoices } from '../data/matterChoices';
-import { DateField, SelectField, TextField } from '../forms';
 import {
   filterRequestList,
   formatSubmissionDate,
-  getSubmissionDateRangeError,
   parseRequestListState,
   serializeRequestListState,
 } from '../shared/requestListState';
@@ -44,7 +42,6 @@ import { getRequestRowPresentation } from '../shared/requestListPresentation';
 import {
   getRequestStatusDisplayLabel,
   getRequestTicketStatusLabel,
-  requestStatusFilterOptions,
 } from '../shared/requestStatusPresentation';
 import {
   canDeleteRequests,
@@ -53,7 +50,7 @@ import {
 } from '../shared/services/requestDeletionService';
 
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 25;
 const SERVER_FETCH_SIZE = 100;
 
 const statusClass: Record<string, string> = {
@@ -99,6 +96,8 @@ export default function Requests() {
   const [searchParams, setSearchParams] = useSearchParams();
   const submittedId = searchParams.get('submitted');
   const [showSubmitted, setShowSubmitted] = useState(true);
+  const [showFilters, setShowFilters] = useState(false);
+  const filterToggleRef = useRef<HTMLButtonElement>(null);
   const [deleteTarget, setDeleteTarget] = useState<DeleteRequestTarget | null>(
     null,
   );
@@ -133,16 +132,8 @@ export default function Requests() {
     () => parseRequestListState(searchParams),
     [searchParams],
   );
-  const {
-    matterTitle: matterTitleFilter,
-    project: projectFilter,
-    company: companyFilter,
-    status: statusFilter,
-    matterType: typeFilter,
-    submittedFrom,
-    submittedTo,
-    page,
-  } = listState;
+  const { page, ...filters } = listState;
+  const activeFilterCount = Object.values(filters).filter(Boolean).length;
 
   const updateListState = (
     updates: Partial<RequestListState>,
@@ -158,16 +149,6 @@ export default function Requests() {
     });
   };
 
-  const hasActiveFilters =
-    matterTitleFilter !== '' ||
-    projectFilter !== '' ||
-    companyFilter !== '' ||
-    statusFilter !== '' ||
-    typeFilter !== '' ||
-    submittedFrom !== '' ||
-    submittedTo !== '';
-
-  const submissionDateRangeError = getSubmissionDateRangeError(listState);
   const canDelete = canDeleteRequests(user?.roles ?? []);
 
   const filtered = useMemo(
@@ -187,6 +168,7 @@ export default function Requests() {
         project: '',
         company: '',
         status: '',
+        ticketStatus: '',
         matterType: '',
         submittedFrom: '',
         submittedTo: '',
@@ -242,7 +224,7 @@ export default function Requests() {
   return (
     <section className="rq-page">
       <div className="container-fluid rq-container">
-        {/* Header — page title + filters */}
+        {/* Header */}
         <div className="rq-header">
           <div className="rq-header-top">
             <h1 className="rq-title">Requests</h1>
@@ -268,143 +250,6 @@ export default function Requests() {
             </RequireRole>
           </div>
           <p className="rq-subtitle">Review and track all submitted requests</p>
-
-          {/* Filters */}
-          {hasActiveFilters && (
-            <div className="rq-filter-toolbar">
-              <button
-                type="button"
-                className="rq-clear-btn"
-                onClick={clearFilters}
-              >
-                <BrushCleaning size={16} aria-hidden="true" />
-                Clear Filters
-              </button>
-            </div>
-          )}
-          <div className="rq-filters">
-            <div className="rq-field">
-              <TextField
-                name="projectFilter"
-                label="Project"
-                value={projectFilter}
-                onChange={(e) =>
-                  updateListState({ project: e.target.value }, true)
-                }
-                placeholder="Search project…"
-              />
-            </div>
-            <div className="rq-field">
-              <TextField
-                name="companyFilter"
-                label="Company"
-                value={companyFilter}
-                onChange={(e) =>
-                  updateListState({ company: e.target.value }, true)
-                }
-                placeholder="Search company…"
-              />
-            </div>
-            <div className="rq-field">
-              <TextField
-                name="matterTitleFilter"
-                label="Matter title"
-                value={matterTitleFilter}
-                onChange={(e) =>
-                  updateListState({ matterTitle: e.target.value }, true)
-                }
-                placeholder="Search matter title…"
-              />
-            </div>
-            <div className="rq-field">
-              <SelectField
-                name="statusFilter"
-                label="Stage"
-                value={statusFilter || '__all__'}
-                onChange={(e) =>
-                  updateListState(
-                    {
-                      status:
-                        e.target.value === '__all__' ? '' : e.target.value,
-                    },
-                    true,
-                  )
-                }
-                options={[
-                  { label: 'All stages', value: '__all__' },
-                  ...requestStatusFilterOptions,
-                ]}
-              />
-            </div>
-            <div className="rq-field">
-              <SelectField
-                name="typeFilter"
-                label="Matter type"
-                value={typeFilter || '__all__'}
-                onChange={(e) =>
-                  updateListState(
-                    {
-                      matterType:
-                        e.target.value === '__all__' ? '' : e.target.value,
-                    },
-                    true,
-                  )
-                }
-                options={[
-                  { label: 'All matter types', value: '__all__' },
-                  ...matterChoices.map((m) => ({
-                    label: m.label,
-                    value: String(m.value),
-                  })),
-                ]}
-              />
-            </div>
-            <div className="rq-field rq-date-filter">
-              <div className="rq-date-filter-label">
-                <CalendarRange size={14} aria-hidden="true" />
-                Submission date
-              </div>
-              <div className="rq-date-range">
-                <DateField
-                  name="submittedFrom"
-                  label="From"
-                  value={submittedFrom}
-                  aria-invalid={Boolean(submissionDateRangeError)}
-                  aria-describedby={
-                    submissionDateRangeError
-                      ? 'rq-submission-date-error'
-                      : undefined
-                  }
-                  onChange={(e) =>
-                    updateListState({ submittedFrom: e.target.value }, true)
-                  }
-                />
-                <DateField
-                  name="submittedTo"
-                  label="To"
-                  value={submittedTo}
-                  aria-invalid={Boolean(submissionDateRangeError)}
-                  aria-describedby={
-                    submissionDateRangeError
-                      ? 'rq-submission-date-error'
-                      : undefined
-                  }
-                  onChange={(e) =>
-                    updateListState({ submittedTo: e.target.value }, true)
-                  }
-                />
-              </div>
-              {submissionDateRangeError ? (
-                <div
-                  id="rq-submission-date-error"
-                  className="rq-date-error"
-                  role="alert"
-                >
-                  {submissionDateRangeError}
-                </div>
-              ) : null}
-            </div>
-          </div>
         </div>
 
         {/* Submission confirmation */}
@@ -446,200 +291,226 @@ export default function Requests() {
           </InlineMessage>
         ) : null}
 
+        <div className="rq-list-toolbar">
+          <Button
+            ref={filterToggleRef}
+            variant="dark"
+            className="rq-filters-toggle"
+            aria-haspopup="dialog"
+            aria-expanded={showFilters}
+            aria-controls={showFilters ? 'rq-filters-drawer' : undefined}
+            onClick={() => setShowFilters(true)}
+          >
+            <SlidersHorizontal size={16} aria-hidden="true" />
+            Filters
+            {activeFilterCount > 0 && <span className="rq-filter-count">({activeFilterCount})</span>}
+          </Button>
+          {activeFilterCount > 0 && (
+            <Button
+              variant="outline-secondary"
+              className="rq-filters-clear"
+              aria-label="Clear filters"
+              title="Clear filters"
+              onClick={() => {
+                clearFilters();
+                filterToggleRef.current?.focus();
+              }}
+            >
+              <FunnelX size={20} aria-hidden="true" />
+            </Button>
+          )}
+        </div>
+
         {/* Table */}
-        <div className="rq-table-wrap" role="region" aria-label="Requests table" tabIndex={0}>
-          <table className="rq-table">
-            <thead>
-              <tr>
-                <th className="col-req">Request no.</th>
-                <th className="col-submission">Submission</th>
-                <th className="col-matter">Matter type</th>
-                <th className="col-requester">Requester</th>
-                <th className="col-project">Project</th>
-                <th className="col-company">Company</th>
-                <th className="col-stage">Stage</th>
-                <th className="col-status">Status</th>
-                <th className="col-action">
-                  <span className="visually-hidden">Actions</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {isLoading && items.length === 0 && (
+        <div className="rq-table-wrap">
+          <div className="rq-table-scroll" role="region" aria-label="Requests table" tabIndex={0}>
+            <table className="rq-table">
+              <thead>
                 <tr>
-                  <td colSpan={9} className="rq-empty-state">
-                    <Loader2 size={20} className="rq-spinner" aria-hidden="true" />
-                    Loading requests…
-                  </td>
+                  <th className="col-req">Request no.</th>
+                  <th className="col-submission">Submission</th>
+                  <th className="col-matter">Matter type</th>
+                  <th className="col-requester">Requester</th>
+                  <th className="col-project">Project</th>
+                  <th className="col-company">Company</th>
+                  <th className="col-stage">Stage</th>
+                  <th className="col-status">Status</th>
+                  <th className="col-action">
+                    <span className="visually-hidden">Actions</span>
+                  </th>
                 </tr>
-              )}
+              </thead>
+              <tbody>
+                {pageItems.map((r) => {
+                  const meta =
+                    r.matter != null ? matterMetaByValue.get(r.matter) : undefined;
+                  const matterLabel = meta?.label ?? '\u2014';
+                  const matterTitle =
+                    matterLabel.length > 28
+                      ? `${matterLabel.slice(0, 28)}\u2026`
+                      : matterLabel;
+                  const typeCode = meta?.code ?? null;
+                  const channel = meta?.channel ?? null;
+                  const categoryLabel =
+                    r.category != null
+                      ? getChoiceLabel(requestCategoryChoices, r.category) ?? null
+                      : null;
+                  const statusLabel =
+                    r.status != null
+                      ? getChoiceLabel(requestStatusChoices, r.status) ?? '\u2014'
+                      : '\u2014';
+                  const presentation = getRequestRowPresentation(
+                    statusLabel,
+                    integrityById.get(r.id),
+                  );
+                  const displayStatus =
+                    presentation.actionMode === 'normal'
+                      ? getRequestStatusDisplayLabel(r.status)
+                      : presentation.displayStatus;
+                  const statusCls = statusClass[presentation.displayStatus] ?? '';
+                  const action =
+                    presentation.actionMode === 'edit'
+                      ? { label: 'Edit', Icon: Pencil }
+                      : presentation.actionMode === 'loading'
+                        ? { label: 'Checking', Icon: Loader2 }
+                        : presentation.actionMode === 'disabled'
+                          ? { label: 'Unavailable', Icon: CircleAlert }
+                          : actionForStatus(statusLabel);
 
-              {!isLoading && filtered.length === 0 && !error && (
-                <tr>
-                  <td colSpan={9} className="rq-empty-state">
-                    <FilterX size={20} aria-hidden="true" style={{ marginBottom: 4 }} />
-                    <span>No requests match the current filters</span>
-                  </td>
-                </tr>
-              )}
-
-              {pageItems.map((r) => {
-                const meta =
-                  r.matter != null ? matterMetaByValue.get(r.matter) : undefined;
-                const matterLabel = meta?.label ?? '\u2014';
-                const matterTitle =
-                  matterLabel.length > 28
-                    ? `${matterLabel.slice(0, 28)}\u2026`
-                    : matterLabel;
-                const typeCode = meta?.code ?? null;
-                const channel = meta?.channel ?? null;
-                const categoryLabel =
-                  r.category != null
-                    ? getChoiceLabel(requestCategoryChoices, r.category) ?? null
-                    : null;
-                const statusLabel =
-                  r.status != null
-                    ? getChoiceLabel(requestStatusChoices, r.status) ?? '\u2014'
-                    : '\u2014';
-                const presentation = getRequestRowPresentation(
-                  statusLabel,
-                  integrityById.get(r.id),
-                );
-                const displayStatus =
-                  presentation.actionMode === 'normal'
-                    ? getRequestStatusDisplayLabel(r.status)
-                    : presentation.displayStatus;
-                const statusCls = statusClass[presentation.displayStatus] ?? '';
-                const action =
-                  presentation.actionMode === 'edit'
-                    ? { label: 'Edit', Icon: Pencil }
-                    : presentation.actionMode === 'loading'
-                      ? { label: 'Checking', Icon: Loader2 }
-                      : presentation.actionMode === 'disabled'
-                        ? { label: 'Unavailable', Icon: CircleAlert }
-                        : actionForStatus(statusLabel);
-
-                return (
-                  <tr
-                    key={r.id}
-                    onClick={
-                      presentation.isClickable
-                        ? () => openRecord(r.id)
-                        : undefined
-                    }
-                    onKeyDown={
-                      presentation.isClickable
-                        ? (event) => {
-                            if (event.target !== event.currentTarget) return;
-                            if (event.key === 'Enter' || event.key === ' ') {
-                              event.preventDefault();
-                              openRecord(r.id);
+                  return (
+                    <tr
+                      key={r.id}
+                      onClick={
+                        presentation.isClickable
+                          ? () => openRecord(r.id)
+                          : undefined
+                      }
+                      onKeyDown={
+                        presentation.isClickable
+                          ? (event) => {
+                              if (event.target !== event.currentTarget) return;
+                              if (event.key === 'Enter' || event.key === ' ') {
+                                event.preventDefault();
+                                openRecord(r.id);
+                              }
                             }
-                          }
-                        : undefined
-                    }
-                    tabIndex={presentation.isClickable ? 0 : undefined}
-                    className={
-                      presentation.isClickable ? 'rq-row-clickable' : undefined
-                    }
-                  >
-                    <td>
-                      <span className="rq-req-id">{r.title ?? r.id.slice(0, 8)} {channel && (
-                          <span className={`rq-chan-badge rq-cat-badge chan-${channel}`}>
-                            {categoryLabel ?? channel.toUpperCase()}
-                          </span>
-                        )}</span>
-                    </td>
-                    <td>
-                      <div className="cell-main">
-                        {formatSubmissionDate(r.submittedOn)}
-                      </div>
-                    </td>
-                    <td>
-                      <div className="cell-main rq-matter-title" title={matterLabel}>
-                        {matterTitle}
-                      </div>
-                      <div className="rq-badge-row">
-                        {typeCode && (
-                          <span className="rq-type-badge">{typeCode}</span>
+                          : undefined
+                      }
+                      tabIndex={presentation.isClickable ? 0 : undefined}
+                      className={
+                        presentation.isClickable ? 'rq-row-clickable' : undefined
+                      }
+                    >
+                      <td>
+                        <span className="rq-req-id">{r.title ?? r.id.slice(0, 8)} {channel && (
+                            <span className={`rq-chan-badge rq-cat-badge chan-${channel}`}>
+                              {categoryLabel ?? channel.toUpperCase()}
+                            </span>
+                          )}</span>
+                      </td>
+                      <td>
+                        <div className="cell-main">
+                          {formatSubmissionDate(r.submittedOn)}
+                        </div>
+                      </td>
+                      <td>
+                        <div className="cell-main rq-matter-title" title={matterLabel}>
+                          {matterTitle}
+                        </div>
+                        <div className="rq-badge-row">
+                          {typeCode && (
+                            <span className="rq-type-badge">{typeCode}</span>
+                          )}
+                        </div>
+                      </td>
+                      <td>
+                        <div className="cell-main">{r.requestorName ?? '\u2014'}</div>
+                        {r.requestorEmail && (
+                          <div className="cell-sub">{r.requestorEmail}</div>
                         )}
-                      </div>
-                    </td>
-                    <td>
-                      <div className="cell-main">{r.requestorName ?? '\u2014'}</div>
-                      {r.requestorEmail && (
-                        <div className="cell-sub">{r.requestorEmail}</div>
-                      )}
-                    </td>
-                    <td>
-                      <div className="cell-main">{r.projectName ?? '\u2014'}</div>
-                    </td>
-                    <td>
-                      <div className="cell-main">{r.companyName ?? '\u2014'}</div>
-                      {r.companyCode && (
-                        <div className="cell-sub">{r.companyCode}</div>
-                      )}
-                    </td>
-                    <td>
-                      <span className={`rq-status-pill ${statusCls}`}>
-                        <span className="rq-status-dot" />
-                        {displayStatus}
-                      </span>
-                      <SlaListStatus summary={sla.summaries.get(r.id.toLowerCase())} now={sla.now} error={sla.error} />
-                    </td>
-                    <td>{getRequestTicketStatusLabel(r.status)}</td>
-                    <td>
-                      <div className="rq-row-actions">
-                        <button
-                          type="button"
-                          className="rq-open-btn"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (presentation.actionMode === 'edit') {
-                              navigate(`/requests/${r.id}/edit`);
-                            } else if (presentation.actionMode === 'normal') {
-                              openRecord(r.id);
-                            }
-                          }}
-                          title={`${action.label} request`}
-                          disabled={presentation.isDisabled}
-                        >
-                          {action.label}
-                          <action.Icon
-                            size={14}
-                            aria-hidden="true"
-                            className={
-                              presentation.actionMode === 'loading'
-                                ? 'rq-spinner'
-                                : undefined
-                            }
-                          />
-                        </button>
-                        {canDelete ? (
+                      </td>
+                      <td>
+                        <div className="cell-main">{r.projectName ?? '\u2014'}</div>
+                      </td>
+                      <td>
+                        <div className="cell-main">{r.companyName ?? '\u2014'}</div>
+                        {r.companyCode && (
+                          <div className="cell-sub">{r.companyCode}</div>
+                        )}
+                      </td>
+                      <td>
+                        <span className={`rq-status-pill ${statusCls}`}>
+                          <span className="rq-status-dot" />
+                          {displayStatus}
+                        </span>
+                        <SlaListStatus summary={sla.summaries.get(r.id.toLowerCase())} now={sla.now} error={sla.error} />
+                      </td>
+                      <td>{getRequestTicketStatusLabel(r.status)}</td>
+                      <td>
+                        <div className="rq-row-actions">
                           <button
                             type="button"
-                            className="rq-delete-btn"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              openDeleteConfirmation({
-                                request: r,
-                                matterLabel,
-                              });
+                            className="rq-open-btn"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (presentation.actionMode === 'edit') {
+                                navigate(`/requests/${r.id}/edit`);
+                              } else if (presentation.actionMode === 'normal') {
+                                openRecord(r.id);
+                              }
                             }}
-                            aria-label={`Delete request ${r.title ?? r.id}`}
-                            title="Delete request"
-                            disabled={isDeleting}
+                            title={`${action.label} request`}
+                            disabled={presentation.isDisabled}
                           >
-                            <Trash2 size={15} aria-hidden="true" />
+                            {action.label}
+                            <action.Icon
+                              size={14}
+                              aria-hidden="true"
+                              className={
+                                presentation.actionMode === 'loading'
+                                  ? 'rq-spinner'
+                                  : undefined
+                              }
+                            />
                           </button>
-                        ) : null}
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                          {canDelete ? (
+                            <button
+                              type="button"
+                              className="rq-delete-btn"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                openDeleteConfirmation({
+                                  request: r,
+                                  matterLabel,
+                                });
+                              }}
+                              aria-label={`Delete request ${r.title ?? r.id}`}
+                              title="Delete request"
+                              disabled={isDeleting}
+                            >
+                              <Trash2 size={15} aria-hidden="true" />
+                            </button>
+                          ) : null}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {isLoading && items.length === 0 && (
+            <div className="rq-empty-state" role="status">
+              <Loader2 size={20} className="rq-spinner" aria-hidden="true" />
+              <span>Loading requests…</span>
+            </div>
+          )}
+          {!isLoading && filtered.length === 0 && !error && (
+            <div className="rq-empty-state" role="status">
+              <FunnelX size={20} aria-hidden="true" />
+              <span>No requests match the current filters</span>
+            </div>
+          )}
         </div>
 
         {/* Pagination */}
@@ -702,6 +573,15 @@ export default function Requests() {
             )}
           </div>
         </div>
+
+        <RequestFiltersDrawer
+          show={showFilters}
+          filters={filters}
+          hasActiveFilters={activeFilterCount > 0}
+          onChange={(updates) => updateListState(updates, true)}
+          onReset={clearFilters}
+          onClose={() => setShowFilters(false)}
+        />
 
         <DeleteRequestModal
           target={deleteTarget}

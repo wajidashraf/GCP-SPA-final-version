@@ -1,8 +1,13 @@
+import { requestTicketStatusChoices } from '../data/requestChoices.ts';
+import { getChoiceLabel, parseChoiceValue } from '../data/types.ts';
+import { getRequestTicketStatusLabel } from './requestStatusPresentation.ts';
+
 export interface RequestListFilters {
   matterTitle: string;
   project: string;
   company: string;
   status: string;
+  ticketStatus: string;
   matterType: string;
   submittedFrom: string;
   submittedTo: string;
@@ -73,6 +78,7 @@ export const parseRequestListState = (
   project: params.get('project') ?? '',
   company: params.get('company') ?? '',
   status: params.get('status') ?? '',
+  ticketStatus: String(parseChoiceValue(requestTicketStatusChoices, params.get('ticketStatus') ?? '') ?? ''),
   matterType: params.get('type') ?? '',
   submittedFrom: normalizeDateInput(params.get('submittedFrom')),
   submittedTo: normalizeDateInput(params.get('submittedTo')),
@@ -89,6 +95,7 @@ export const serializeRequestListState = (
   if (state.project) params.set('project', state.project);
   if (state.company) params.set('company', state.company);
   if (state.status) params.set('status', state.status);
+  if (state.ticketStatus) params.set('ticketStatus', state.ticketStatus);
   if (state.matterType) params.set('type', state.matterType);
   if (state.submittedFrom) params.set('submittedFrom', state.submittedFrom);
   if (state.submittedTo) params.set('submittedTo', state.submittedTo);
@@ -118,6 +125,7 @@ export const filterRequestList = <T extends FilterableRequest>(
   const project = normalize(filters.project);
   const company = normalize(filters.company);
   const status = filters.status ? Number(filters.status) : null;
+  const ticketStatus = getChoiceLabel(requestTicketStatusChoices, filters.ticketStatus);
   const matterType = filters.matterType ? Number(filters.matterType) : null;
   const dateRangeError = getSubmissionDateRangeError(filters);
   const submittedFrom = dateRangeError
@@ -145,6 +153,7 @@ export const filterRequestList = <T extends FilterableRequest>(
     }
 
     if (status != null && request.status !== status) return false;
+    if (ticketStatus && getRequestTicketStatusLabel(request.status) !== ticketStatus) return false;
     if (matterType != null && request.matter !== matterType) return false;
 
     if (submittedFrom || submittedTo) {

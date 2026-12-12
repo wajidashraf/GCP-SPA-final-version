@@ -45,7 +45,7 @@ const [openTicketStatus, closedTicketStatus] = requestTicketStatusChoices;
 
 /** The browser can show status from the verified stage even before the Choice is provisioned. */
 export const getRequestTicketStatusLabel = (
-  stage: RequestStatusValue | null,
+  stage: number | null,
 ): string => {
   const stageLabel = stage == null ? undefined : getChoiceLabel(requestStatusChoices, stage);
   if (stageLabel === 'ACK' || stageLabel === 'E') return closedTicketStatus.label;

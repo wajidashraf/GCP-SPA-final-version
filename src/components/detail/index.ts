@@ -28,6 +28,7 @@ export {
   rtpSections,
   pblSections,
   jvpSections,
+  stspPicTeamSection,
   stspSections,
   caaSections,
   pccaSections,
